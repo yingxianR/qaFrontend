@@ -26,7 +26,7 @@
           </a-select>
         </a-col>
         <a-col :xs="24" class="date-filter-col">
-          <label class="field-label">统计日期</label>
+          <label class="field-label">统计周期</label>
           <a-range-picker
             class="date-picker"
             :value="dateRange"
@@ -75,7 +75,7 @@
               <div class="summary-panel all-summary-panel">
                 <div class="summary-panel-header">
                   <h3>全量Bug统计</h3>
-                  <span>{{ summaryDateText }}</span>
+                  <span>{{ summaryPeriodText }}</span>
                 </div>
                 <div class="summary-metric-grid">
                   <div v-for="item in allBugSummaryItems" :key="item.key" class="summary-metric-item" :class="`metric-${item.tone}`">
@@ -94,7 +94,7 @@
               <div class="summary-panel online-summary-panel">
                 <div class="summary-panel-header">
                   <h3>线上Bug统计</h3>
-                  <span>{{ summaryDateText }}</span>
+                  <span>{{ summaryPeriodText }}</span>
                 </div>
                 <div class="summary-metric-grid online-metric-grid">
                   <div v-for="item in onlineBugSummaryItems" :key="item.key" class="summary-metric-item" :class="`metric-${item.tone}`">
@@ -312,7 +312,10 @@
               </div>
 
             </div>
-            <a-empty v-else description="选择项目并点击生成播报后展示内容" />
+            <div v-else class="broadcast-empty">
+              <a-icon type="file-text" />
+              <span>选择项目并点击生成播报后展示内容</span>
+            </div>
           </div>
         </a-card>
       </a-col>
@@ -327,6 +330,10 @@ import { postAction } from '@/api/manage'
 const ORGANIZATION_ID = '64bde4dca0c93ee744686327'
 const API_BASE_URL = `${window.location.protocol}//${window.location.hostname}:8080/qaPlatform/aliyun`
 const YUNXIAO_TOKEN = 'pt-xKIboN2cltp2ICeM34Ct9bZZ_677a328a-167e-46fd-b90f-c590a30b3d28'
+const PENDING_STATUS_IDS = ['28', '30', '100010']
+const UNVERIFIED_STATUS_IDS = ['29', '31', '626216', 'a3b8a981c6846aaba83c05fb']
+const CLOSED_STATUS_IDS = ['100085']
+const OXI_ENVIRONMENT_FIELD_ID = '343800234986603657da5a1816'
 
 export default {
   name: 'BugBroadcast',
@@ -340,6 +347,7 @@ export default {
       selectedProjectName: '',
       selectedProjectSpaceId: undefined,
       dateRange: [today, today],
+      reportDateRange: null,
       dateShortcutRanges: {
         今天: [moment(), moment()],
         昨天: [moment().subtract(1, 'days'), moment().subtract(1, 'days')],
@@ -350,6 +358,7 @@ export default {
       chartWidth: 720,
       chartHeight: 230,
       bugGroups: {
+        allBugs: [],
         created: [],
         repaired: [],
         fixed: [],
@@ -373,9 +382,7 @@ export default {
 
   computed: {
     formattedDateRange () {
-      const start = this.dateRange[0].format('YYYY.M.D')
-      const end = this.dateRange[1].format('YYYY.M.D')
-      return this.dateRange[0].isSame(this.dateRange[1], 'day') ? start : `${start} - ${end}`
+      return this.formatDateRange(this.getReportDateRange())
     },
 
     overviewSections () {
@@ -394,10 +401,10 @@ export default {
           key: 'nonOxi',
           title: '全量Bug分布情况',
           items: [
-            { key: 'created', label: `${this.periodTitlePrefix()}新增Bug`, count: this.bugGroups.created.length, highPriorityCount: this.countHighPriority(this.bugGroups.created), groupLabel: '负责人', groupStats: this.groupByUser(this.bugGroups.created, 'assignedTo'), moduleStats: this.groupByLabelCount(this.bugGroups.created) },
+            { key: 'created', label: '新增Bug', count: this.bugGroups.created.length, highPriorityCount: this.countHighPriority(this.bugGroups.created), groupLabel: '负责人', groupStats: this.groupByUser(this.bugGroups.created, 'assignedTo'), moduleStats: this.groupByLabelCount(this.bugGroups.created) },
             {
               key: 'repaired',
-              label: `${this.periodTitlePrefix()}已修复Bug`,
+              label: '已修复Bug',
               count: this.bugGroups.repaired.length,
               highPriorityCount: this.countHighPriority(this.bugGroups.repaired),
               childStats: [
@@ -424,16 +431,17 @@ export default {
       ]
     },
 
-    summaryDateText () {
-      const weekMap = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
-      const today = moment()
-      return `${today.format('YYYY年M月D日')} ${weekMap[today.day()]}`
+    summaryPeriodText () {
+      const dateRange = this.getReportDateRange()
+      const start = dateRange[0].format('M月D日')
+      const end = dateRange[1].format('M月D日')
+      return dateRange[0].isSame(dateRange[1], 'day') ? `统计周期：${start}` : `统计周期：${start} - ${end}`
     },
 
     allBugSummaryItems () {
       return [
-        this.buildSummaryMetric('created', `${this.periodTitlePrefix()}新增Bug`, this.bugGroups.created, 'red'),
-        this.buildSummaryMetric('repaired', `${this.periodTitlePrefix()}已修复Bug`, this.bugGroups.repaired, 'green'),
+        this.buildSummaryMetric('created', '新增Bug', this.bugGroups.created, 'red'),
+        this.buildSummaryMetric('repaired', '已修复Bug', this.bugGroups.repaired, 'green'),
         this.buildSummaryMetric('pending', '待修复Bug', this.bugGroups.pending, 'blue'),
         this.buildSummaryMetric('nonOxiFixed', '待验证Bug', this.bugGroups.nonOxiFixed, 'purple'),
         this.buildSummaryMetric('unresolvedOverdue', '超过3天未解决Bug', this.bugGroups.unresolvedOverdue, 'orange'),
@@ -458,7 +466,7 @@ export default {
           total: this.bugGroups.unresolvedOverdue.length,
           groupLabel: '负责人',
           groupStats: this.groupByUser(this.bugGroups.unresolvedOverdue, 'assignedTo'),
-          rows: this.buildDetailRows(this.bugGroups.unresolvedOverdue, 'gmtCreate')
+          rows: this.buildDetailRows(this.bugGroups.unresolvedOverdue, '__pendingEnterTime')
         },
         {
           key: 'unverified',
@@ -466,7 +474,7 @@ export default {
           total: this.bugGroups.unverifiedOverdue.length,
           groupLabel: '验证人',
           groupStats: this.groupByUser(this.bugGroups.unverifiedOverdue, 'verifier'),
-          rows: this.buildDetailRows(this.bugGroups.unverifiedOverdue, 'gmtModified')
+          rows: this.buildDetailRows(this.bugGroups.unverifiedOverdue, '__unverifiedEnterTime')
         },
         {
           key: 'oxiUnresolved',
@@ -474,7 +482,7 @@ export default {
           total: this.bugGroups.oxiUnresolvedOverdue.length,
           groupLabel: '负责人',
           groupStats: this.groupByUser(this.bugGroups.oxiUnresolvedOverdue, 'assignedTo'),
-          rows: this.buildDetailRows(this.bugGroups.oxiUnresolvedOverdue, 'gmtCreate')
+          rows: this.buildDetailRows(this.bugGroups.oxiUnresolvedOverdue, '__pendingEnterTime')
         },
         {
           key: 'oxiUnverified',
@@ -482,7 +490,7 @@ export default {
           total: this.bugGroups.oxiUnverifiedOverdue.length,
           groupLabel: '验证人',
           groupStats: this.groupByUser(this.bugGroups.oxiUnverifiedOverdue, 'verifier'),
-          rows: this.buildDetailRows(this.bugGroups.oxiUnverifiedOverdue, 'gmtModified')
+          rows: this.buildDetailRows(this.bugGroups.oxiUnverifiedOverdue, '__unverifiedEnterTime')
         }
       ]
     },
@@ -660,7 +668,8 @@ export default {
           detail: '明细'
         }
         const suffix = suffixMap[type] || '播报'
-        link.download = `云效Bug情况播报_${suffix}_${this.dateRange[0].format('YYYYMMDD')}_${this.dateRange[1].format('YYYYMMDD')}.png`
+        const reportDateRange = this.getReportDateRange()
+        link.download = `云效Bug情况播报_${suffix}_${reportDateRange[0].format('YYYYMMDD')}_${reportDateRange[1].format('YYYYMMDD')}.png`
         link.click()
         this.$message.success('图片导出成功')
       } catch (error) {
@@ -803,13 +812,15 @@ export default {
       }
       this.generating = true
       try {
+        const reportDateRange = this.cloneDateRange(this.dateRange)
         this.activeTrendPoint = null
         this.detailPageMap = {}
         this.expandedDetailMap = {}
-        const groups = await this.fetchBugGroups()
+        const groups = await this.fetchBugGroups(reportDateRange)
+        this.reportDateRange = reportDateRange
         this.bugGroups = groups
-        this.trendData = this.buildTrendData(groups)
-        this.reportText = this.buildReportText(groups)
+        this.trendData = this.buildTrendData(groups, reportDateRange)
+        this.reportText = this.buildReportText(groups, reportDateRange)
         this.$message.success('生成播报成功')
       } catch (error) {
         this.$message.error(error.message || '生成播报失败')
@@ -818,42 +829,31 @@ export default {
       }
     },
 
-    async fetchBugGroups () {
-      const trendDates = this.getDateList()
-      const [created, repaired, fixed, closed, pending, unresolvedList, unverifiedList, oxiPending, oxiFixed, oxiUnresolvedList, oxiUnverifiedList, trendPendingList] = await Promise.all([
-        this.searchBugWorkitems(this.buildCreatedCondition()),
-        this.searchBugWorkitems(this.buildRepairedCondition()),
-        this.searchBugWorkitems(this.buildFixedCondition()),
-        this.searchBugWorkitems(this.buildClosedCondition()),
-        this.searchBugWorkitems(this.buildPendingBeforeEndCondition()),
-        this.searchBugWorkitems(this.buildPendingBeforeEndCondition()),
-        this.searchBugWorkitems(this.buildUnverifiedBeforeEndCondition()),
-        this.searchBugWorkitems(this.buildOxiPendingCondition()),
-        this.searchBugWorkitems(this.buildOxiFixedCondition()),
-        this.searchBugWorkitems(this.buildOxiPendingCondition()),
-        this.searchBugWorkitems(this.buildOxiFixedCondition()),
-        Promise.all(trendDates.map(date => this.searchBugWorkitems(this.buildPendingTrendCondition(date))))
-      ])
-      const createdList = this.getBugResultList(created)
-      const repairedList = this.getBugResultList(repaired)
-      const fixedList = this.getBugResultList(fixed)
-      const closedList = this.getBugResultList(closed)
-      const pendingList = this.getBugResultList(pending)
-      const unresolvedSourceList = this.getBugResultList(unresolvedList)
-      const unverifiedSourceList = this.getBugResultList(unverifiedList)
-      const oxiPendingList = this.getBugResultList(oxiPending)
-      const oxiFixedList = this.getBugResultList(oxiFixed)
-      const oxiUnresolvedSourceList = this.getBugResultList(oxiUnresolvedList)
-      const oxiUnverifiedSourceList = this.getBugResultList(oxiUnverifiedList)
-      const unresolvedOverdue = unresolvedSourceList.filter(item => this.getStayDaysByField(item, 'gmtCreate') > 3)
-      const unverifiedOverdue = unverifiedSourceList.filter(item => this.getStayDaysByField(item, 'gmtModified') > 3)
-      const oxiUnresolvedOverdue = oxiUnresolvedSourceList.filter(item => this.getStayDaysByField(item, 'gmtCreate') > 3)
-      const oxiUnverifiedOverdue = oxiUnverifiedSourceList.filter(item => this.getStayDaysByField(item, 'gmtModified') > 3)
-      const trendPendingCounts = trendDates.reduce((map, date, index) => {
-        map[date] = this.getBugResultTotal(trendPendingList[index])
-        return map
-      }, {})
+    async fetchBugGroups (dateRange) {
+      const allBugResult = await this.searchBugWorkitems(this.buildCreatedBeforeEndCondition(dateRange))
+      const allBugs = this.getBugResultList(allBugResult).map(item => this.withTransitionEvents(item))
+      const createdList = allBugs.filter(item => this.isDateInRange(item.gmtCreate, dateRange))
+      const closedList = this.getPeriodStatusItems(allBugs, CLOSED_STATUS_IDS, '__closedEventTime', dateRange)
+      const closedIdMap = this.createIdMap(closedList)
+      const fixedList = this.getPeriodStatusItems(allBugs, UNVERIFIED_STATUS_IDS, '__fixedEventTime', dateRange)
+        .filter(item => !closedIdMap[this.getWorkitemUniqueId(item)])
+      const repairedList = this.sortByEventTime(fixedList.map(item => ({
+        ...item,
+        __repairEventTime: item.__fixedEventTime
+      })).concat(closedList.map(item => ({
+        ...item,
+        __repairEventTime: item.__closedEventTime
+      }))), '__repairEventTime')
+      const pendingList = allBugs
+        .filter(item => PENDING_STATUS_IDS.indexOf(this.getStatusIdAtEnd(item, dateRange)) > -1)
+        .map(item => this.attachStatusEnterTime(item, PENDING_STATUS_IDS, '__pendingEnterTime', dateRange))
+      const unverifiedSourceList = allBugs
+        .filter(item => UNVERIFIED_STATUS_IDS.indexOf(this.getStatusIdAtEnd(item, dateRange)) > -1)
+        .map(item => this.attachStatusEnterTime(item, UNVERIFIED_STATUS_IDS, '__unverifiedEnterTime', dateRange))
+      const unresolvedOverdue = pendingList.filter(item => this.getStayDaysByField(item, '__pendingEnterTime', dateRange) > 3)
+      const unverifiedOverdue = unverifiedSourceList.filter(item => this.getStayDaysByField(item, '__unverifiedEnterTime', dateRange) > 3)
       return {
+        allBugs,
         created: createdList,
         repaired: repairedList,
         fixed: fixedList,
@@ -862,11 +862,10 @@ export default {
         nonOxiFixed: unverifiedSourceList,
         unresolvedOverdue,
         unverifiedOverdue,
-        oxiPending: oxiPendingList,
-        oxiFixed: oxiFixedList,
-        oxiUnresolvedOverdue,
-        oxiUnverifiedOverdue,
-        trendPendingCounts
+        oxiPending: this.filterOxiBugs(pendingList),
+        oxiFixed: this.filterOxiBugs(unverifiedSourceList),
+        oxiUnresolvedOverdue: this.filterOxiBugs(unresolvedOverdue),
+        oxiUnverifiedOverdue: this.filterOxiBugs(unverifiedOverdue)
       }
     },
 
@@ -907,6 +906,148 @@ export default {
 
     getBugResultTotal (result) {
       return Array.isArray(result) ? result.length : (result && result.totalCount) || 0
+    },
+
+    withTransitionEvents (item) {
+      return {
+        ...item,
+        __transitionEvents: this.normalizeTransitionEvents(item.activities || [])
+      }
+    },
+
+    normalizeTransitionEvents (activities) {
+      return activities
+        .filter(item => item && item.eventType === 'workitem.transitioned')
+        .map(item => ({
+          eventTime: item.eventTime,
+          oldStatus: this.getActivityStatusId(item.oldValue),
+          newStatus: this.getActivityStatusId(item.newValue)
+        }))
+        .filter(item => item.eventTime && item.newStatus)
+        .sort((a, b) => moment(a.eventTime).valueOf() - moment(b.eventTime).valueOf())
+    },
+
+    getActivityStatusId (value) {
+      const list = Array.isArray(value) ? value : (value ? [value] : [])
+      const status = list.find(item => item && (item.identifier || item.id || item.value || item.displayValue))
+      return status ? String(status.identifier || status.id || status.value || status.displayValue) : ''
+    },
+
+    getTransitionEvents (item) {
+      return item.__transitionEvents || []
+    },
+
+    getPeriodStatusItems (list, statusIds, eventField, dateRange) {
+      const map = {}
+      list.forEach(item => {
+        const event = this.getFirstTransitionInRange(item, statusIds, dateRange)
+        if (event) {
+          const id = this.getWorkitemUniqueId(item)
+          if (!map[id]) {
+            map[id] = {
+              ...item,
+              [eventField]: event.eventTime
+            }
+          }
+        }
+      })
+      return Object.values(map)
+    },
+
+    getFirstTransitionInRange (item, statusIds, dateRange) {
+      return this.getTransitionEvents(item).find(event => {
+        return statusIds.indexOf(event.newStatus) > -1 && this.isDateInRange(event.eventTime, dateRange)
+      })
+    },
+
+    getLatestTransitionBefore (item, statusIds, time) {
+      return this.getTransitionEvents(item).slice().reverse().find(event => {
+        return statusIds.indexOf(event.newStatus) > -1 && moment(event.eventTime).isSameOrBefore(time)
+      })
+    },
+
+    getStatusIdAtEnd (item, dateRange) {
+      return this.getStatusIdAtTime(item, this.getEndTime(dateRange))
+    },
+
+    getStatusIdAtTime (item, time) {
+      const target = moment(time)
+      const events = this.getTransitionEvents(item)
+      const previousEvents = events.filter(event => moment(event.eventTime).isSameOrBefore(target))
+      if (previousEvents.length) {
+        return previousEvents[previousEvents.length - 1].newStatus
+      }
+      const nextEvent = events.find(event => moment(event.eventTime).isAfter(target) && event.oldStatus)
+      if (nextEvent) {
+        return nextEvent.oldStatus
+      }
+      return this.getCurrentStatusId(item)
+    },
+
+    attachStatusEnterTime (item, statusIds, field, dateRange) {
+      const event = this.getLatestTransitionBefore(item, statusIds, this.getEndTime(dateRange))
+      return {
+        ...item,
+        [field]: event ? event.eventTime : this.getFallbackStatusEnterTime(item, field)
+      }
+    },
+
+    getFallbackStatusEnterTime (item, field) {
+      if (field === '__pendingEnterTime') {
+        return item.gmtCreate
+      }
+      return item.updateStatusAt || item.gmtModified || item.gmtCreate
+    },
+
+    filterOxiBugs (list) {
+      return list.filter(item => this.getEnvironmentValues(item).indexOf('oxi') > -1)
+    },
+
+    getEnvironmentValues (item) {
+      const env = (item.customFieldValues || []).find(field => field.fieldId === OXI_ENVIRONMENT_FIELD_ID || field.fieldName === '环境')
+      if (!env || !env.values) {
+        return []
+      }
+      return env.values.map(value => value.identifier || value.displayValue).filter(Boolean)
+    },
+
+    createIdMap (list) {
+      return list.reduce((map, item) => {
+        map[this.getWorkitemUniqueId(item)] = true
+        return map
+      }, {})
+    },
+
+    sortByEventTime (list, field) {
+      return list.slice().sort((a, b) => moment(b[field]).valueOf() - moment(a[field]).valueOf())
+    },
+
+    getStartTime (dateRange) {
+      const targetRange = dateRange || this.dateRange
+      return targetRange[0].clone().startOf('day')
+    },
+
+    getEndTime (dateRange) {
+      const targetRange = dateRange || this.dateRange
+      return targetRange[1].clone().endOf('day')
+    },
+
+    isDateInRange (time, dateRange) {
+      return time ? moment(time).isBetween(this.getStartTime(dateRange), this.getEndTime(dateRange), undefined, '[]') : false
+    },
+
+    cloneDateRange (dateRange) {
+      return [dateRange[0].clone(), dateRange[1].clone()]
+    },
+
+    getReportDateRange () {
+      return this.reportDateRange || this.dateRange
+    },
+
+    formatDateRange (dateRange) {
+      const start = dateRange[0].format('YYYY.M.D')
+      const end = dateRange[1].format('YYYY.M.D')
+      return dateRange[0].isSame(dateRange[1], 'day') ? start : `${start} - ${end}`
     },
 
     getSectionPage (key) {
@@ -957,91 +1098,10 @@ export default {
       }
     },
 
-    buildCreatedCondition () {
+    buildCreatedBeforeEndCondition (dateRange) {
+      const targetRange = dateRange || this.dateRange
       return this.stringifyConditions([
-        this.createDateFilter('gmtCreate')
-      ])
-    },
-
-    buildRepairedCondition () {
-      return this.stringifyConditions([
-        this.createStatusFilter(['29', '31', '626216', 'a3b8a981c6846aaba83c05fb', '100085']),
-        this.createDateFilter('gmtModified')
-      ])
-    },
-
-    buildFixedCondition () {
-      return this.stringifyConditions([
-        this.createStatusFilter(['29', '31', '626216', 'a3b8a981c6846aaba83c05fb']),
-        this.createDateFilter('gmtModified')
-      ])
-    },
-
-    buildClosedCondition () {
-      return this.stringifyConditions([
-        this.createStatusFilter(['100085']),
-        this.createDateFilter('gmtModified')
-      ])
-    },
-
-    buildPendingCondition () {
-      return this.stringifyConditions([
-        this.createStatusFilter(['28', '30', '100010'])
-      ])
-    },
-
-    buildPendingBeforeEndCondition () {
-      return this.stringifyConditions([
-        this.createStatusFilter(['28', '30', '100010']),
-        this.createDateBeforeFilter('gmtCreate', this.dateRange[1].format('YYYY-MM-DD'))
-      ])
-    },
-
-    buildPendingTrendCondition (date) {
-      return this.stringifyConditions([
-        this.createStatusFilter(['28', '30', '100010']),
-        this.createDateBeforeFilter('gmtCreate', date)
-      ])
-    },
-
-    buildUnverifiedCondition () {
-      return this.stringifyConditions([
-        this.createStatusFilter(['29', '31', '626216', 'a3b8a981c6846aaba83c05fb'])
-      ])
-    },
-
-    buildUnverifiedBeforeEndCondition () {
-      return this.stringifyConditions([
-        this.createStatusFilter(['29', '31', '626216', 'a3b8a981c6846aaba83c05fb']),
-        this.createDateBeforeFilter('gmtModified', this.dateRange[1].format('YYYY-MM-DD'))
-      ])
-    },
-
-    buildOxiPendingCondition () {
-      return this.stringifyConditions([
-        this.createStatusFilter(['28', '30', '100010']),
-        this.createEnvironmentFilter(['oxi'])
-      ])
-    },
-
-    buildOxiFixedCondition () {
-      return this.stringifyConditions([
-        this.createStatusFilter(['29', '31', '626216', 'a3b8a981c6846aaba83c05fb']),
-        this.createEnvironmentFilter(['oxi'])
-      ])
-    },
-
-    buildNonOxiPendingCondition () {
-      return this.stringifyConditions([
-        this.createStatusFilter(['28', '30', '100010']),
-        this.createEnvironmentFilter(['sun', 'test', 'dev', 'EMPTY_VALUE'])
-      ])
-    },
-
-    buildNonOxiUnverifiedCondition () {
-      return this.stringifyConditions([
-        this.createStatusFilter(['29', '31', '626216', 'a3b8a981c6846aaba83c05fb']),
-        this.createEnvironmentFilter(['sun', 'test', 'dev', 'EMPTY_VALUE'])
+        this.createDateBeforeFilter('gmtCreate', targetRange[1].format('YYYY-MM-DD'))
       ])
     },
 
@@ -1049,39 +1109,6 @@ export default {
       return JSON.stringify({
         conditionGroups: [filters]
       })
-    },
-
-    createStatusFilter (value) {
-      return {
-        fieldIdentifier: 'status',
-        operator: 'CONTAINS',
-        value,
-        toValue: null,
-        className: 'status',
-        format: 'list'
-      }
-    },
-
-    createEnvironmentFilter (value) {
-      return {
-        fieldIdentifier: '343800234986603657da5a1816',
-        operator: 'CONTAINS',
-        value,
-        toValue: null,
-        className: 'string',
-        format: 'list'
-      }
-    },
-
-    createDateFilter (fieldIdentifier) {
-      return {
-        fieldIdentifier,
-        operator: 'BETWEEN',
-        value: [this.dateRange[0].format('YYYY-MM-DD 00:00:00')],
-        toValue: this.dateRange[1].format('YYYY-MM-DD 23:59:59'),
-        className: 'dateTime',
-        format: 'input'
-      }
     },
 
     createDateBeforeFilter (fieldIdentifier, date) {
@@ -1105,9 +1132,10 @@ export default {
       }
     },
 
-    periodTitlePrefix () {
-      const start = this.dateRange[0]
-      const end = this.dateRange[1]
+    periodTitlePrefix (dateRange) {
+      const targetRange = dateRange || this.getReportDateRange()
+      const start = targetRange[0]
+      const end = targetRange[1]
       if (start.isSame(end, 'day') && start.isSame(moment(), 'day')) {
         return '今日'
       }
@@ -1137,9 +1165,9 @@ export default {
       return list.filter(item => this.isHighPriority(item)).length
     },
 
-    buildReportText (groups) {
+    buildReportText (groups, dateRange) {
       return [
-        `【云效Bug情况播报】 ${this.formattedDateRange}`,
+        `【云效Bug情况播报】 ${this.formatDateRange(dateRange)}`,
         '',
         '一、Bug明细',
         this.renderSimpleSection('新增Bug', groups.created),
@@ -1176,7 +1204,7 @@ export default {
     },
 
     renderDetailSection (title, list) {
-      const stayField = title.indexOf('未验证') > -1 ? 'gmtModified' : 'gmtCreate'
+      const stayField = title.indexOf('未验证') > -1 ? '__unverifiedEnterTime' : '__pendingEnterTime'
       return [
         `${title}：${list.length}个`,
         '| 模块名称 | Bug ID | bug标题 | 停留天数 | 负责人 | 验证人 |',
@@ -1209,24 +1237,25 @@ export default {
       return Object.values(map).sort((a, b) => b.count - a.count)
     },
 
-    buildTrendData (groups) {
-      const days = this.getDateList()
+    buildTrendData (groups, dateRange) {
+      const days = this.getDateList(dateRange)
       return days.map(date => ({
         date,
         created: this.countByDate(groups.created, date, 'gmtCreate'),
-        fixed: this.countByDate(groups.repaired, date, 'gmtModified'),
-        legacy: groups.trendPendingCounts && groups.trendPendingCounts[date] !== undefined ? groups.trendPendingCounts[date] : groups.pending.length
+        fixed: this.countByDate(groups.repaired, date, '__repairEventTime'),
+        legacy: this.countPendingAtDate(groups.allBugs || [], date)
       }))
     },
 
     createEmptyTrend () {
-      return this.getDateList().map(date => ({ date, created: 0, fixed: 0, legacy: 0 }))
+      return this.getDateList(this.getReportDateRange()).map(date => ({ date, created: 0, fixed: 0, legacy: 0 }))
     },
 
-    getDateList () {
+    getDateList (dateRange) {
+      const targetRange = dateRange || this.dateRange
       const dates = []
-      const current = this.dateRange[0].clone()
-      const end = this.dateRange[1].clone()
+      const current = targetRange[0].clone()
+      const end = targetRange[1].clone()
       while (current.isSameOrBefore(end, 'day')) {
         dates.push(current.format('YYYY-MM-DD'))
         current.add(1, 'day')
@@ -1235,7 +1264,14 @@ export default {
     },
 
     countByDate (list, date, field) {
-      return list.filter(item => moment(item[field]).format('YYYY-MM-DD') === date).length
+      return list.filter(item => item[field] && moment(item[field]).format('YYYY-MM-DD') === date).length
+    },
+
+    countPendingAtDate (list, date) {
+      const time = moment(`${date} 23:59:59`)
+      return list.filter(item => {
+        return moment(item.gmtCreate).isSameOrBefore(time) && PENDING_STATUS_IDS.indexOf(this.getStatusIdAtTime(item, time)) > -1
+      }).length
     },
 
     getLabelNames (item) {
@@ -1268,13 +1304,21 @@ export default {
       return item.status ? item.status.displayName || item.status.name || '-' : '-'
     },
 
+    getCurrentStatusId (item) {
+      return item.status ? String(item.status.id || item.status.identifier || item.status.nameEn || item.status.name || '') : ''
+    },
+
+    getWorkitemUniqueId (item) {
+      return item.id || item.identifier || item.serialNumber || ''
+    },
+
     getUserName (user) {
       return user ? user.name || '-' : '-'
     },
 
-    getStayDaysByField (item, field) {
+    getStayDaysByField (item, field, dateRange) {
       const time = item[field]
-      return time ? Math.max(0, moment().diff(moment(time), 'days')) : 0
+      return time ? Math.max(0, this.getEndTime(dateRange || this.getReportDateRange()).diff(moment(time), 'days')) : 0
     },
 
     showTrendTooltip (point) {
@@ -1309,6 +1353,22 @@ export default {
   background:
     radial-gradient(circle at top left, rgba(24, 144, 255, 0.13), transparent 32%),
     linear-gradient(135deg, #f7fbff 0%, #f5f7fb 45%, #fff 100%);
+}
+
+.broadcast-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 360px;
+  color: #8a98ac;
+  font-size: 14px;
+}
+
+.broadcast-empty .anticon {
+  margin-bottom: 12px;
+  color: #b8c5d8;
+  font-size: 36px;
 }
 
 .hero-panel {
@@ -1524,9 +1584,9 @@ export default {
 
 .summary-panel-header span {
   flex: 0 0 auto;
-  color: #667085;
-  font-size: 12px;
-  font-weight: 700;
+  color: #20304a;
+  font-size: 16px;
+  font-weight: 800;
 }
 
 .summary-metric-grid {
