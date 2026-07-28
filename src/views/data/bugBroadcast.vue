@@ -1,7 +1,7 @@
 <template>
   <div class="bug-broadcast-page">
     <a-card :bordered="false" class="filter-card">
-      <a-row :gutter="16" type="flex" align="bottom" class="filter-row">
+      <a-row :gutter="16" class="filter-row">
         <a-col :xs="24" class="project-filter-col">
           <label class="field-label">项目名称</label>
           <a-select
@@ -11,19 +11,12 @@
             placeholder="请选择项目"
             option-filter-prop="children"
             :value="selectedProjectId"
+            :options="projectOptions"
             :loading="projectLoading"
             :dropdown-style="{ maxHeight: '260px', overflow: 'auto' }"
             @focus="fetchProjects"
             @change="handleProjectChange"
-          >
-            <a-select-option
-              v-for="project in projects"
-              :key="project.id"
-              :value="project.id"
-            >
-              {{ project.name }}
-            </a-select-option>
-          </a-select>
+          />
         </a-col>
         <a-col :xs="24" class="date-filter-col">
           <label class="field-label">统计周期</label>
@@ -51,25 +44,16 @@
             {{ generating ? '生成中...' : '生成播报' }}
           </a-button>
         </a-col>
-        <a-col :xs="24" class="export-filter-col">
-          <a-dropdown :disabled="!reportText">
-            <a-button block size="large" class="export-btn" :disabled="!reportText">
-              <a-icon type="download" />
-              导出图片 <a-icon type="down" />
-            </a-button>
-            <a-menu slot="overlay" @click="handleExportMenuClick">
-              <a-menu-item key="trend">Bug趋势图</a-menu-item>
-              <a-menu-item key="oxiOverview">线上Bug分布情况</a-menu-item>
-              <a-menu-item key="nonOxiOverview">全量Bug分布情况</a-menu-item>
-            </a-menu>
-          </a-dropdown>
-        </a-col>
       </a-row>
     </a-card>
 
     <a-row :gutter="24" class="content-row">
-      <a-col :span="24">
-        <a-card :bordered="false" class="report-card">
+      <a-col :span="24" class="content-col">
+        <a-card
+          :bordered="false"
+          class="report-card"
+          :body-style="{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, padding: 0 }"
+        >
           <div class="report-scroll">
             <div v-if="reportText" ref="reportPanel" class="report-panel">
               <div class="summary-panel all-summary-panel">
@@ -113,14 +97,34 @@
               <div ref="overviewPanel" class="overview-head">
                 <div class="overview-list">
                   <div v-for="group in overviewGroups" :key="group.key" class="overview-group" :data-group-key="group.key">
-                    <div class="overview-group-title">{{ group.title }}</div>
-                    <div v-for="item in group.items" :key="item.key" class="overview-item" :class="{ 'overview-sub-item': item.sub }">
+                    <div class="overview-group-title">
+                      <span>{{ group.title }}</span>
+                    </div>
+                    <div
+                      v-for="item in group.items"
+                      :key="item.key"
+                      class="overview-item"
+                      :class="{
+                        'overview-sub-item': item.sub,
+                        'overview-item-expanded': isItemBreakdownExpanded(group.key, item.key) || (item.detailKey && isOverviewDetailExpanded(item.detailKey))
+                      }"
+                    >
                       <div class="overview-metric">
                         <div class="overview-line" :class="{ 'overview-sub-line': item.sub }">
                           <span class="overview-name">{{ item.label }}</span>
                           <strong class="overview-count">{{ item.count }} 个</strong>
                           <a-button
-                            v-if="item.detailKey"
+                            v-if="canOpenBreakdownDetail(group)"
+                            size="small"
+                            type="primary"
+                            ghost
+                            class="overview-detail-btn"
+                            @click="toggleOverviewItemBreakdown(group, item)"
+                          >
+                            {{ isOverviewItemBreakdownActive(group.key, item.key) ? '收起' : '明细' }}
+                          </a-button>
+                          <a-button
+                            v-else-if="item.detailKey"
                             size="small"
                             type="primary"
                             ghost
@@ -130,7 +134,16 @@
                             {{ isOverviewDetailExpanded(item.detailKey) ? '收起' : '明细' }}
                           </a-button>
                         </div>
-                        <span v-if="item.highPriorityCount !== undefined" class="overview-priority">紧急/高优先级：{{ item.highPriorityCount }} 个</span>
+                        <button
+                          v-if="item.highPriorityCount !== undefined && canOpenBreakdownDetail(group)"
+                          type="button"
+                          class="overview-priority overview-priority-btn"
+                          :class="{ active: isOverviewPriorityActive(group.key, item.key) }"
+                          @click="toggleOverviewPriorityBreakdown(group, item)"
+                        >
+                          紧急/高优先级：{{ item.highPriorityCount }} 个
+                        </button>
+                        <span v-else-if="item.highPriorityCount !== undefined" class="overview-priority">紧急/高优先级：{{ item.highPriorityCount }} 个</span>
                       </div>
                       <div v-if="(item.groupStats && item.groupStats.length) || (item.moduleStats && item.moduleStats.length) || (item.childStats && item.childStats.length)" class="overview-detail">
                         <div v-if="item.childStats && item.childStats.length" class="overview-child-list">
@@ -142,13 +155,33 @@
                             <div v-if="child.moduleStats && child.moduleStats.length" class="overview-tags module-tags child-tags">
                               <span class="owner-label">模块名称</span>
                               <div class="owner-list">
-                                <i v-for="module in child.moduleStats" :key="`${item.key}-${child.key}-module-${module.name}`">{{ module.name }} <b>{{ module.count }}</b></i>
+                                <button
+                                  v-for="module in child.moduleStats"
+                                  :key="`${item.key}-${child.key}-module-${module.name}`"
+                                  type="button"
+                                  class="owner-chip"
+                                  :class="{ 'detail-chip': canOpenBreakdownDetail(group), active: isBreakdownDetailActive(group.key, item.key, child.key, 'module', module.name) }"
+                                  :disabled="!canOpenBreakdownDetail(group)"
+                                  @click="handleBreakdownTagClick(group, item, child, 'module', module.name)"
+                                >
+                                  {{ module.name }} <b>{{ module.count }}</b>
+                                </button>
                               </div>
                             </div>
                             <div v-if="child.groupStats && child.groupStats.length" class="overview-tags owner-tags child-tags">
                               <span class="owner-label">{{ child.groupLabel }}</span>
                               <div class="owner-list">
-                                <i v-for="groupItem in child.groupStats" :key="`${item.key}-${child.key}-${groupItem.name}`">{{ groupItem.name }} <b>{{ groupItem.count }}</b></i>
+                                <button
+                                  v-for="groupItem in child.groupStats"
+                                  :key="`${item.key}-${child.key}-${groupItem.name}`"
+                                  type="button"
+                                  class="owner-chip"
+                                  :class="{ 'detail-chip': canOpenBreakdownDetail(group), active: isBreakdownDetailActive(group.key, item.key, child.key, 'user', groupItem.name) }"
+                                  :disabled="!canOpenBreakdownDetail(group)"
+                                  @click="handleBreakdownTagClick(group, item, child, 'user', groupItem.name)"
+                                >
+                                  {{ groupItem.name }} <b>{{ groupItem.count }}</b>
+                                </button>
                               </div>
                             </div>
                           </div>
@@ -156,13 +189,118 @@
                         <div v-if="item.moduleStats && item.moduleStats.length" class="overview-tags module-tags">
                           <span class="owner-label">模块名称</span>
                           <div class="owner-list">
-                            <i v-for="module in item.moduleStats" :key="`${item.key}-module-${module.name}`">{{ module.name }} <b>{{ module.count }}</b></i>
+                            <button
+                              v-for="module in item.moduleStats"
+                              :key="`${item.key}-module-${module.name}`"
+                              type="button"
+                              class="owner-chip"
+                              :class="{ 'detail-chip': canOpenBreakdownDetail(group), active: isBreakdownDetailActive(group.key, item.key, '', 'module', module.name) }"
+                              :disabled="!canOpenBreakdownDetail(group)"
+                              @click="handleBreakdownTagClick(group, item, null, 'module', module.name)"
+                            >
+                              {{ module.name }} <b>{{ module.count }}</b>
+                            </button>
                           </div>
                         </div>
                         <div v-if="item.groupStats && item.groupStats.length" class="overview-tags owner-tags">
                           <span class="owner-label">{{ item.groupLabel }}</span>
                           <div class="owner-list">
-                            <i v-for="groupItem in item.groupStats" :key="`${item.key}-${groupItem.name}`">{{ groupItem.name }} <b>{{ groupItem.count }}</b></i>
+                            <button
+                              v-for="groupItem in item.groupStats"
+                              :key="`${item.key}-${groupItem.name}`"
+                              type="button"
+                              class="owner-chip"
+                              :class="{ 'detail-chip': canOpenBreakdownDetail(group), active: isBreakdownDetailActive(group.key, item.key, '', 'user', groupItem.name) }"
+                              :disabled="!canOpenBreakdownDetail(group)"
+                              @click="handleBreakdownTagClick(group, item, null, 'user', groupItem.name)"
+                            >
+                              {{ groupItem.name }} <b>{{ groupItem.count }}</b>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                      <div v-if="isItemBreakdownExpanded(group.key, item.key)" class="overview-inline-detail breakdown-inline-detail">
+                        <div class="breakdown-detail-head">
+                          <strong>{{ activeBreakdownTitle }}</strong>
+                        </div>
+                        <div class="breakdown-table-wrap">
+                          <table v-if="isActiveBreakdownOverdue" class="broadcast-table detail-table breakdown-table overdue-breakdown-table">
+                            <thead>
+                              <tr>
+                                <th>模块名称</th>
+                                <th>Bug ID</th>
+                                <th>Bug标题</th>
+                                <th>停留天数</th>
+                                <th>负责人</th>
+                                <th>验证人</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              <tr v-for="row in activeBreakdownPagedRows" :key="`breakdown-overdue-${row.id}`">
+                                <td>{{ row.labels }}</td>
+                                <td class="id-cell">{{ row.bugId }}</td>
+                                <td class="subject-cell">
+                                  <a class="bug-title-link" :href="row.url" target="_blank" rel="noopener noreferrer">{{ row.subject }}</a>
+                                </td>
+                                <td class="count-cell">{{ row.stayDays }}</td>
+                                <td>{{ row.assignee }}</td>
+                                <td>{{ row.verifier }}</td>
+                              </tr>
+                              <tr v-if="!activeBreakdownRows.length">
+                                <td colspan="6" class="empty-cell">暂无数据</td>
+                              </tr>
+                            </tbody>
+                          </table>
+                          <table v-else class="broadcast-table detail-table breakdown-table">
+                            <thead>
+                              <tr>
+                                <th>模块名称</th>
+                                <th>Bug ID</th>
+                                <th>Bug标题</th>
+                                <th>Bug状态</th>
+                                <th>优先级</th>
+                                <th>创建时间</th>
+                                <th>负责人</th>
+                                <th>验证人</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              <tr v-for="row in activeBreakdownPagedRows" :key="`breakdown-${row.id}`">
+                                <td>{{ row.labels }}</td>
+                                <td class="id-cell">{{ row.bugId }}</td>
+                                <td class="subject-cell">
+                                  <a class="bug-title-link" :href="row.url" target="_blank" rel="noopener noreferrer">{{ row.subject }}</a>
+                                </td>
+                                <td>{{ row.status }}</td>
+                                <td>{{ row.priority }}</td>
+                                <td>{{ row.createdAt }}</td>
+                                <td>{{ row.assignee }}</td>
+                                <td>{{ row.verifier }}</td>
+                              </tr>
+                              <tr v-if="!activeBreakdownRows.length">
+                                <td colspan="8" class="empty-cell">暂无数据</td>
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+                        <div class="detail-pagination breakdown-pagination">
+                          <span class="pagination-total">共 {{ activeBreakdownRows.length }} 条，每页 {{ pageSize }} 条</span>
+                          <div class="pagination-actions">
+                            <a-button
+                              size="small"
+                              :disabled="getBreakdownPage() <= 1"
+                              @click="handleBreakdownPageChange(getBreakdownPage() - 1)"
+                            >
+                              上一页
+                            </a-button>
+                            <span class="pagination-page">{{ getBreakdownPage() }} / {{ getBreakdownTotalPages() }}</span>
+                            <a-button
+                              size="small"
+                              :disabled="getBreakdownPage() >= getBreakdownTotalPages()"
+                              @click="handleBreakdownPageChange(getBreakdownPage() + 1)"
+                            >
+                              下一页
+                            </a-button>
                           </div>
                         </div>
                       </div>
@@ -182,7 +320,9 @@
                             <tr v-for="row in getPagedRows(getOverdueSection(item.detailKey))" :key="`${item.detailKey}-${row.id}`">
                               <td>{{ row.labels }}</td>
                               <td class="id-cell">{{ row.bugId }}</td>
-                              <td class="subject-cell">{{ row.subject }}</td>
+                              <td class="subject-cell">
+                                <a class="bug-title-link" :href="row.url" target="_blank" rel="noopener noreferrer">{{ row.subject }}</a>
+                              </td>
                               <td class="count-cell">{{ row.stayDays }}</td>
                               <td>{{ row.assignee }}</td>
                               <td>{{ row.verifier }}</td>
@@ -192,7 +332,7 @@
                             </tr>
                           </tbody>
                         </table>
-                        <div v-if="getOverdueSection(item.detailKey).total > pageSize" class="detail-pagination">
+                        <div class="detail-pagination">
                           <span class="pagination-total">共 {{ getOverdueSection(item.detailKey).total }} 条，每页 {{ pageSize }} 条</span>
                           <div class="pagination-actions">
                             <a-button
@@ -313,7 +453,7 @@
 
             </div>
             <div v-else class="broadcast-empty">
-              <a-icon type="file-text" />
+              <a-icon type="file-text" class="broadcast-empty-icon" />
               <span>选择项目并点击生成播报后展示内容</span>
             </div>
           </div>
@@ -334,6 +474,7 @@ const PENDING_STATUS_IDS = ['28', '30', '100010']
 const UNVERIFIED_STATUS_IDS = ['29', '31', '626216', 'a3b8a981c6846aaba83c05fb']
 const CLOSED_STATUS_IDS = ['100085']
 const OXI_ENVIRONMENT_FIELD_ID = '343800234986603657da5a1816'
+const YUNXIAO_BUG_VIEW_IDENTIFIER = '9c80c31a7c3936613ec33dac25'
 
 export default {
   name: 'BugBroadcast',
@@ -349,10 +490,10 @@ export default {
       dateRange: [today, today],
       reportDateRange: null,
       dateShortcutRanges: {
-        今天: [moment(), moment()],
-        昨天: [moment().subtract(1, 'days'), moment().subtract(1, 'days')],
-        最近7天: [moment().subtract(6, 'days'), moment()],
-        最近14天: [moment().subtract(13, 'days'), moment()]
+        '今天': [moment(), moment()],
+        '昨天': [moment().subtract(1, 'days'), moment().subtract(1, 'days')],
+        '最近7天': [moment().subtract(6, 'days'), moment()],
+        '最近14天': [moment().subtract(13, 'days'), moment()]
       },
       reportText: '',
       chartWidth: 720,
@@ -375,6 +516,8 @@ export default {
       trendData: [],
       detailPageMap: {},
       expandedDetailMap: {},
+      activeBreakdownDetail: null,
+      breakdownPage: 1,
       pageSize: 10,
       activeTrendPoint: null
     }
@@ -383,6 +526,14 @@ export default {
   computed: {
     formattedDateRange () {
       return this.formatDateRange(this.getReportDateRange())
+    },
+
+    projectOptions () {
+      return this.projects.map(project => ({
+        key: project.id,
+        value: project.id,
+        label: project.name
+      }))
     },
 
     overviewSections () {
@@ -495,18 +646,34 @@ export default {
       ]
     },
 
+    activeBreakdownRows () {
+      return this.getBreakdownDetailRows()
+    },
+
+    activeBreakdownPagedRows () {
+      return this.getPagedBreakdownRows()
+    },
+
+    isActiveBreakdownOverdue () {
+      const detail = this.activeBreakdownDetail
+      return !!detail && detail.type !== 'priority' && this.isOverdueSourceKey(detail.sourceKey)
+    },
+
+    activeBreakdownTitle () {
+      return this.getBreakdownDetailTitle()
+    },
+
     overdueTotal () {
       return this.bugGroups.unresolvedOverdue.length + this.bugGroups.unverifiedOverdue.length
     },
 
     trendTotals () {
-      const totals = this.trendData.reduce((total, item) => {
+      return this.trendData.reduce((total, item) => {
         total.created += item.created
         total.fixed += item.fixed
         total.legacy = item.legacy
         return total
       }, { created: 0, fixed: 0, legacy: 0 })
-      return totals
     },
 
     chartTopY () {
@@ -638,7 +805,7 @@ export default {
           }))
           this.setDefaultProject()
         } else {
-          throw new Error(response.data || response.msg || '项目列表获取失败')
+          this.$message.error(response.data || response.msg || '项目列表获取失败')
         }
       } catch (error) {
         this.$message.error(error.message || '项目列表获取失败')
@@ -781,7 +948,7 @@ export default {
 
     getExportStyles () {
       return `
-        *{box-sizing:border-box}body{margin:0}.export-root{padding:24px;background:#fbfdff;color:#223047;font-family:Arial,'Microsoft YaHei',sans-serif}.export-title{margin:0 0 18px;color:#182235;font-size:22px;font-weight:800}.trend-panel{margin-bottom:18px;overflow:hidden;border:1px solid #e4ebf5;border-radius:16px;background:#fff;box-shadow:0 8px 20px rgba(39,65,96,.04)}.trend-content{padding:16px 20px 28px}.section-title{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:12px}.section-title h2{margin:0;color:#182235;font-size:20px;font-weight:700}.trend-summary{display:flex;gap:18px;margin-bottom:10px;color:#667085;font-size:13px}.chart-legend{display:flex;flex-wrap:nowrap;justify-content:flex-end;gap:14px;margin-bottom:8px;color:#445166;font-size:12px;white-space:nowrap}.legend-dot,.legend-line{display:inline-block;margin-right:5px;vertical-align:middle}.legend-dot{width:8px;height:8px;border-radius:2px}.legend-line{width:16px;height:3px;border-radius:999px}.red{background:#f05a4f}.green{background:#23b26d}.blue{background:#6bb8ff}.chart-wrap{position:relative;height:380px;padding:12px 16px 28px;border:1px solid #edf2f8;border-radius:16px;background:#fff}.chart-wrap svg{width:100%;height:320px;display:block;overflow:visible}.grid-lines line{stroke:#eef2f7;stroke-width:1}.axis-texts text{fill:#7b8797;font-size:12px;text-anchor:end}.base-axis{stroke:#d8dee8;stroke-width:1.4}.area-path{fill:rgba(107,184,255,.14)}.legacy-line{fill:none;stroke:#6bb8ff;stroke-linecap:round;stroke-linejoin:round;stroke-width:3}.legacy-dot{fill:#fff;stroke:#6bb8ff;stroke-width:2}.created-bar{fill:#f05a4f}.fixed-bar{fill:#23b26d}.hover-zone{fill:transparent}.axis-label{fill:#475569;font-size:12px;font-weight:700;text-anchor:middle}.trend-tooltip{display:none}.report-head{display:block;margin-bottom:18px;overflow:hidden;border:1px solid #dce8f7;border-radius:16px;background:linear-gradient(135deg,#f5faff 0%,#edf7ff 100%)}.report-section-header{padding:12px 18px;border-bottom:1px solid #e2edf9;background:linear-gradient(135deg,#eaf4ff 0%,#f5faff 100%)}.report-section-header h3{margin:0;color:#17345f;font-size:18px;font-weight:800}.report-head h3{margin:0;color:#17345f;font-size:19px;font-weight:800}.overview-list{padding:0;color:#20304a;font-size:14px}.overview-group{overflow:hidden;margin-bottom:18px;border:1px solid #e4ebf5;border-radius:16px;background:#fff;box-shadow:0 8px 20px rgba(39,65,96,.04)}.overview-group+.overview-group{margin-top:0}.overview-group-title{padding:12px 18px;color:#17345f;font-size:18px;font-weight:800;border-bottom:1px solid #e2edf9;background:linear-gradient(135deg,#eaf4ff 0%,#f5faff 100%)}.overview-item{display:grid;grid-template-columns:minmax(220px,280px) minmax(0,1fr);gap:12px 18px;align-items:flex-start;margin:12px 16px;padding:14px 16px;border:1px solid rgba(213,225,241,.88);border-radius:14px;background:linear-gradient(135deg,#fff 0%,#f9fcff 100%);box-shadow:0 8px 20px rgba(39,65,96,.04)}.overview-metric{min-width:0}.overview-line{display:flex;gap:6px;align-items:baseline;color:#20304a;font-weight:700}.overview-name{flex:0 0 auto;white-space:nowrap;text-align:left}.overview-name::after{content:'：'}.overview-count{color:#0f68b1;font-size:20px;font-weight:800;letter-spacing:.2px}.overview-priority{display:inline-flex;align-items:center;width:fit-content;margin-top:8px;padding:3px 10px;color:#fa8c16;font-size:12px;font-weight:700;line-height:1.6;border:1px solid rgba(250,140,22,.22);border-radius:999px;background:rgba(255,241,230,.92)}.report-head .overview-priority{color:#fa8c16}.overview-sub-item{margin-left:42px;background:linear-gradient(135deg,#fbfdff 0%,#f7faff 100%);box-shadow:none}.overview-sub-line{color:#7a8798;font-size:13px;font-weight:600;line-height:1.8}.overview-sub-line .overview-name{flex-basis:auto;color:#7a8798;font-weight:600;text-align:left}.overview-sub-line .overview-count{color:#6b7a90;font-size:15px}.overview-sub-line .overview-priority{color:#a65f2b;font-size:12px;font-weight:600;background:rgba(255,247,230,.86)}.overview-detail{display:flex;flex-direction:column;gap:8px;min-width:0}.overview-inline-detail{grid-column:1/-1;overflow:visible;margin-top:4px;border:1px solid #dce8f7;border-radius:14px;background:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.8)}.overview-inline-detail .broadcast-table{width:100%;min-width:100%}.overview-inline-detail .detail-pagination{border-radius:0 0 14px 14px}.overview-child-list{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}.overview-child-card{min-width:0;padding:10px 12px;border:1px solid #edf2f8;border-radius:12px;background:linear-gradient(135deg,#fff 0%,#f8fbff 100%)}.overview-child-line{display:flex;align-items:baseline;justify-content:flex-start;gap:8px;color:#53657d;font-size:13px;font-weight:700}.overview-child-line strong{flex:0 0 auto;color:#0f68b1;font-size:16px;font-weight:800}.child-tags{margin-top:8px;padding:8px 10px}.overview-tags{display:grid;grid-template-columns:82px minmax(0,1fr);gap:10px;align-items:flex-start;margin:0;padding:10px 12px;border:1px solid #edf2f8;border-radius:12px;background:#f8fbff}.overview-tags.owner-tags{background:#fff}.overview-tags.module-tags{background:#f8fbff}.overview-tags .owner-label{display:inline-flex;align-items:center;justify-content:center;min-height:24px;padding:2px 8px;color:#607089;font-size:12px;font-weight:700;line-height:1.6;text-align:center;white-space:nowrap;border-radius:999px;background:#edf4ff}.overview-tags .owner-label::after{content:''}.owner-list{display:flex;flex:1;flex-wrap:wrap;gap:6px 8px;min-width:0;color:#607089;font-size:12px;font-weight:600;line-height:1.8}.owner-list i{display:inline-flex;align-items:center;gap:4px;min-height:24px;padding:2px 8px;font-style:normal;border:1px solid #e4ebf5;border-radius:999px;background:#fff}.owner-list b{color:#0f68b1;font-size:13px;font-weight:800}.owner-tags .owner-label{color:#5f6f86;background:#f1f5f9}.owner-tags .owner-list i{color:#53657d;border-color:#dce8f7;background:#f7fbff}.module-tags .owner-label{color:#607089;background:#edf4ff}.module-tags .owner-list i{color:#607089;border-color:#e4ebf5;background:#fff}.report-section{margin-top:18px}.report-section h4{margin:0 0 12px;color:#172033;font-size:16px;font-weight:800}.report-table-block{margin-bottom:16px;border:1px solid #e4ebf5;border-radius:14px;background:#fff;overflow:hidden}.table-title{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-bottom:1px solid #edf2f8;background:#f8fbff}.table-title strong{color:#20304a}.table-title span{color:#f05a4f;font-size:12px;font-weight:800}.broadcast-table{width:100%;border-collapse:collapse;table-layout:auto;font-size:13px}.broadcast-table th{padding:11px 12px;color:#324860;font-weight:800;text-align:center;white-space:nowrap;background:#f3f7fc}.broadcast-table td{padding:11px 12px;color:#344054;border-top:1px solid #edf2f8;text-align:center;vertical-align:middle;white-space:nowrap}.count-cell,.id-cell{color:#0f68b1;font-weight:800}.subject-cell{min-width:420px;line-height:1.6;text-align:left!important}.empty-cell{color:#8b98aa!important;text-align:center}.trend-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:12px}.trend-summary{display:flex;flex-wrap:wrap;gap:10px;color:#667085;font-size:13px}.trend-stat{display:inline-flex;align-items:baseline;gap:4px;min-width:126px;padding:10px 14px;border:1px solid #e4ebf5;border-radius:14px;background:#fff;box-shadow:0 8px 18px rgba(39,65,96,.05)}.trend-stat-label{margin-right:4px;color:#607089;font-size:12px;font-weight:700}.trend-stat strong{color:#0f68b1;font-size:22px;font-weight:800}.trend-stat.created strong{color:#f05a4f}.trend-stat.fixed strong{color:#23b26d}.trend-stat.legacy strong{color:#6bb8ff}.report-section{margin-top:18px;overflow:hidden;border:1px solid #e4ebf5;border-radius:16px;background:linear-gradient(180deg,#fff 0%,#f8fbff 100%);box-shadow:0 8px 20px rgba(39,65,96,.04)}.report-section>.report-section-header{overflow:hidden;border-bottom:1px solid #e2edf9}.report-table-block{margin:16px;overflow-x:auto;overflow-y:hidden;border:1px solid #e4ebf5;border-radius:14px;background:#fff;box-shadow:0 8px 20px rgba(39,65,96,.05)}.table-title{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid #edf2f8;background:linear-gradient(135deg,#fbfdff 0%,#f2f7ff 100%)}.table-title strong{display:inline-flex;align-items:center;gap:8px;color:#20304a;font-size:14px}.table-title strong::before{display:inline-block;width:6px;height:16px;content:'';border-radius:999px;background:#1890ff}.broadcast-table tbody tr:nth-child(even) td{background:#fbfdff}.subject-cell{min-width:420px;max-width:720px;white-space:normal!important}.detail-table th,.detail-table td{text-align:left}.detail-table .count-cell,.detail-table .id-cell{text-align:left}`
+        *{box-sizing:border-box}body{margin:0}.export-root{padding:24px;background:#fbfdff;color:#223047;font-family:Arial,'Microsoft YaHei',sans-serif}.export-title{margin:0 0 18px;color:#182235;font-size:22px;font-weight:800}.trend-panel{margin-bottom:18px;overflow:hidden;border:1px solid #e4ebf5;border-radius:16px;background:#fff;box-shadow:0 8px 20px rgba(39,65,96,.04)}.trend-content{padding:16px 20px 28px}.section-title{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:12px}.section-title h2{margin:0;color:#182235;font-size:20px;font-weight:700}.trend-summary{display:flex;gap:18px;margin-bottom:10px;color:#667085;font-size:13px}.chart-legend{display:flex;flex-wrap:nowrap;justify-content:flex-end;gap:14px;margin-bottom:8px;color:#445166;font-size:12px;white-space:nowrap}.legend-dot,.legend-line{display:inline-block;margin-right:5px;vertical-align:middle}.legend-dot{width:8px;height:8px;border-radius:2px}.legend-line{width:16px;height:3px;border-radius:999px}.red{background:#f05a4f}.green{background:#23b26d}.blue{background:#6bb8ff}.chart-wrap{position:relative;height:380px;padding:12px 16px 28px;border:1px solid #edf2f8;border-radius:16px;background:#fff}.chart-wrap svg{width:100%;height:320px;display:block;overflow:visible}.grid-lines line{stroke:#eef2f7;stroke-width:1}.axis-texts text{fill:#7b8797;font-size:12px;text-anchor:end}.base-axis{stroke:#d8dee8;stroke-width:1.4}.area-path{fill:rgba(107,184,255,.14)}.legacy-line{fill:none;stroke:#6bb8ff;stroke-linecap:round;stroke-linejoin:round;stroke-width:3}.legacy-dot{fill:#fff;stroke:#6bb8ff;stroke-width:2}.created-bar{fill:#f05a4f}.fixed-bar{fill:#23b26d}.hover-zone{fill:transparent}.axis-label{fill:#475569;font-size:12px;font-weight:700;text-anchor:middle}.trend-tooltip{display:none}.report-head{display:block;margin-bottom:18px;overflow:hidden;border:1px solid #dce8f7;border-radius:16px;background:linear-gradient(135deg,#f5faff 0%,#edf7ff 100%)}.report-section-header{padding:12px 18px;border-bottom:1px solid #e2edf9;background:linear-gradient(135deg,#eaf4ff 0%,#f5faff 100%)}.report-section-header h3{margin:0;color:#17345f;font-size:18px;font-weight:800}.report-head h3{margin:0;color:#17345f;font-size:19px;font-weight:800}.overview-list{padding:0;color:#20304a;font-size:14px}.overview-group{overflow:hidden;margin-bottom:18px;border:1px solid #e4ebf5;border-radius:16px;background:#fff;box-shadow:0 8px 20px rgba(39,65,96,.04)}.overview-group+.overview-group{margin-top:0}.overview-group-title{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;color:#17345f;font-size:18px;font-weight:800;border-bottom:1px solid #e2edf9;background:linear-gradient(135deg,#eaf4ff 0%,#f5faff 100%)}.overview-title-tip{flex:0 0 auto;color:#607089;font-size:13px;font-style:normal;font-weight:700}.overview-item{display:grid;grid-template-columns:minmax(220px,280px) minmax(0,1fr);gap:12px 18px;align-items:flex-start;margin:12px 16px;padding:14px 16px;border:1px solid rgba(213,225,241,.88);border-radius:14px;background:linear-gradient(135deg,#fff 0%,#f9fcff 100%);box-shadow:0 8px 20px rgba(39,65,96,.04)}.overview-metric{min-width:0}.overview-line{display:flex;gap:6px;align-items:baseline;color:#20304a;font-weight:700}.overview-name{flex:0 0 auto;white-space:nowrap;text-align:left}.overview-name::after{content:'：'}.overview-count{color:#0f68b1;font-size:20px;font-weight:800;letter-spacing:.2px}.overview-priority{display:inline-flex;align-items:center;width:fit-content;margin-top:8px;padding:3px 10px;color:#fa8c16;font-size:12px;font-weight:700;line-height:1.6;border:1px solid rgba(250,140,22,.22);border-radius:999px;background:rgba(255,241,230,.92)}.report-head .overview-priority{color:#fa8c16}.overview-sub-item{margin-left:42px;background:linear-gradient(135deg,#fbfdff 0%,#f7faff 100%);box-shadow:none}.overview-sub-line{color:#7a8798;font-size:13px;font-weight:600;line-height:1.8}.overview-sub-line .overview-name{flex-basis:auto;color:#7a8798;font-weight:600;text-align:left}.overview-sub-line .overview-count{color:#6b7a90;font-size:15px}.overview-sub-line .overview-priority{color:#a65f2b;font-size:12px;font-weight:600;background:rgba(255,247,230,.86)}.overview-detail{display:flex;flex-direction:column;gap:8px;min-width:0}.overview-inline-detail{grid-column:1/-1;overflow:visible;margin-top:4px;border:1px solid #dce8f7;border-radius:14px;background:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.8)}.overview-inline-detail .broadcast-table{width:100%;min-width:100%}.overview-inline-detail .detail-pagination{border-radius:0 0 14px 14px}.breakdown-detail-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;color:#20304a;border-bottom:1px solid #edf2f8;background:linear-gradient(135deg,#fbfdff 0%,#f2f7ff 100%)}.breakdown-detail-head strong{min-width:0;overflow:hidden;font-size:14px;font-weight:800;text-overflow:ellipsis;white-space:nowrap}.breakdown-detail-head span{flex:0 0 auto;color:#0f68b1;font-size:13px;font-weight:800}.breakdown-table-wrap{overflow-x:auto;overflow-y:hidden}.breakdown-table{min-width:1180px}.bug-title-link{color:#1677d2;font-weight:800;text-decoration:underline;text-underline-offset:3px}.bug-title-link:hover{color:#0958b8}.overview-child-list{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}.overview-child-card{min-width:0;padding:10px 12px;border:1px solid #edf2f8;border-radius:12px;background:linear-gradient(135deg,#fff 0%,#f8fbff 100%)}.overview-child-line{display:flex;align-items:baseline;justify-content:flex-start;gap:8px;color:#53657d;font-size:13px;font-weight:700}.overview-child-line strong{flex:0 0 auto;color:#0f68b1;font-size:16px;font-weight:800}.child-tags{margin-top:8px;padding:8px 10px}.overview-tags{display:grid;grid-template-columns:82px minmax(0,1fr);gap:10px;align-items:flex-start;margin:0;padding:10px 12px;border:1px solid #edf2f8;border-radius:12px;background:#f8fbff}.overview-tags.owner-tags{background:#fff}.overview-tags.module-tags{background:#f8fbff}.overview-tags .owner-label{display:inline-flex;align-items:center;justify-content:center;min-height:24px;padding:2px 8px;color:#607089;font-size:12px;font-weight:700;line-height:1.6;text-align:center;white-space:nowrap;border-radius:999px;background:#edf4ff}.overview-tags .owner-label::after{content:''}.owner-list{display:flex;flex:1;flex-wrap:wrap;gap:6px 8px;min-width:0;color:#607089;font-size:12px;font-weight:600;line-height:1.8}.owner-list i,.owner-list button{display:inline-flex;align-items:center;gap:4px;min-height:24px;padding:2px 8px;font-style:normal;border:1px solid #e4ebf5;border-radius:999px;background:#fff}.owner-list b{color:#0f68b1;font-size:13px;font-weight:800}.owner-tags .owner-label{color:#5f6f86;background:#f1f5f9}.owner-tags .owner-list i,.owner-list button{color:#53657d;border-color:#dce8f7;background:#f7fbff}.module-tags .owner-label{color:#607089;background:#edf4ff}.module-tags .owner-list i,.module-tags .owner-list button{color:#607089;border-color:#e4ebf5;background:#fff}.report-section{margin-top:18px}.report-section h4{margin:0 0 12px;color:#172033;font-size:16px;font-weight:800}.report-table-block{margin-bottom:16px;border:1px solid #e4ebf5;border-radius:14px;background:#fff;overflow:hidden}.table-title{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-bottom:1px solid #edf2f8;background:#f8fbff}.table-title strong{color:#20304a}.table-title span{color:#f05a4f;font-size:12px;font-weight:800}.broadcast-table{width:100%;border-collapse:collapse;table-layout:auto;font-size:13px}.broadcast-table th{padding:11px 12px;color:#324860;font-weight:800;text-align:center;white-space:nowrap;background:#f3f7fc}.broadcast-table td{padding:11px 12px;color:#344054;border-top:1px solid #edf2f8;text-align:center;vertical-align:middle;white-space:nowrap}.count-cell,.id-cell{color:#0f68b1;font-weight:800}.subject-cell{min-width:420px;line-height:1.6;text-align:left!important}.empty-cell{color:#8b98aa!important;text-align:center}.trend-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:12px}.trend-summary{display:flex;flex-wrap:wrap;gap:10px;color:#667085;font-size:13px}.trend-stat{display:inline-flex;align-items:baseline;gap:4px;min-width:126px;padding:10px 14px;border:1px solid #e4ebf5;border-radius:14px;background:#fff;box-shadow:0 8px 18px rgba(39,65,96,.05)}.trend-stat-label{margin-right:4px;color:#607089;font-size:12px;font-weight:700}.trend-stat strong{color:#0f68b1;font-size:22px;font-weight:800}.trend-stat.created strong{color:#f05a4f}.trend-stat.fixed strong{color:#23b26d}.trend-stat.legacy strong{color:#6bb8ff}.report-section{margin-top:18px;overflow:hidden;border:1px solid #e4ebf5;border-radius:16px;background:linear-gradient(180deg,#fff 0%,#f8fbff 100%);box-shadow:0 8px 20px rgba(39,65,96,.04)}.report-section>.report-section-header{overflow:hidden;border-bottom:1px solid #e2edf9}.report-table-block{margin:16px;overflow-x:auto;overflow-y:hidden;border:1px solid #e4ebf5;border-radius:14px;background:#fff;box-shadow:0 8px 20px rgba(39,65,96,.05)}.table-title{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid #edf2f8;background:linear-gradient(135deg,#fbfdff 0%,#f2f7ff 100%)}.table-title strong{display:inline-flex;align-items:center;gap:8px;color:#20304a;font-size:14px}.table-title strong::before{display:inline-block;width:6px;height:16px;content:'';border-radius:999px;background:#1890ff}.broadcast-table tbody tr:nth-child(even) td{background:#fbfdff}.subject-cell{min-width:420px;max-width:720px;white-space:normal!important}.detail-table th,.detail-table td{text-align:left}.detail-table .count-cell,.detail-table .id-cell{text-align:left}`
     },
 
     setDefaultProject () {
@@ -816,6 +983,8 @@ export default {
         this.activeTrendPoint = null
         this.detailPageMap = {}
         this.expandedDetailMap = {}
+        this.activeBreakdownDetail = null
+        this.breakdownPage = 1
         const groups = await this.fetchBugGroups(reportDateRange)
         this.reportDateRange = reportDateRange
         this.bugGroups = groups
@@ -1067,6 +1236,160 @@ export default {
       }
     },
 
+    canOpenBreakdownDetail (group) {
+      return group && ['nonOxi', 'oxi'].indexOf(group.key) > -1
+    },
+
+    isOverviewItemBreakdownActive (groupKey, itemKey) {
+      return this.isBreakdownDetailActive(groupKey, itemKey, '', 'all', '')
+    },
+
+    isOverviewPriorityActive (groupKey, itemKey) {
+      return this.isBreakdownDetailActive(groupKey, itemKey, '', 'priority', '')
+    },
+
+    toggleOverviewItemBreakdown (group, item) {
+      if (!this.canOpenBreakdownDetail(group)) {
+        return
+      }
+      if (this.isOverviewItemBreakdownActive(group.key, item.key)) {
+        this.activeBreakdownDetail = null
+        return
+      }
+      this.breakdownPage = 1
+      this.activeBreakdownDetail = {
+        groupKey: group.key,
+        itemKey: item.key,
+        itemLabel: item.label,
+        childKey: '',
+        childLabel: '',
+        sourceKey: item.key,
+        groupLabel: item.groupLabel,
+        type: 'all',
+        name: ''
+      }
+    },
+
+    isBreakdownDetailActive (groupKey, itemKey, childKey, type, name) {
+      const detail = this.activeBreakdownDetail
+      return !!detail && detail.groupKey === groupKey && detail.itemKey === itemKey && detail.childKey === (childKey || '') && detail.type === type && detail.name === name
+    },
+
+    toggleOverviewPriorityBreakdown (group, item) {
+      if (!this.canOpenBreakdownDetail(group)) {
+        return
+      }
+      if (this.isOverviewPriorityActive(group.key, item.key)) {
+        this.activeBreakdownDetail = null
+        return
+      }
+      this.breakdownPage = 1
+      this.activeBreakdownDetail = {
+        groupKey: group.key,
+        itemKey: item.key,
+        itemLabel: item.label,
+        childKey: '',
+        childLabel: '',
+        sourceKey: item.key,
+        groupLabel: item.groupLabel,
+        type: 'priority',
+        name: ''
+      }
+    },
+
+    isItemBreakdownExpanded (groupKey, itemKey) {
+      const detail = this.activeBreakdownDetail
+      return !!detail && detail.groupKey === groupKey && detail.itemKey === itemKey
+    },
+
+    handleBreakdownTagClick (group, item, child, type, name) {
+      if (!this.canOpenBreakdownDetail(group)) {
+        return
+      }
+      const childKey = child ? child.key : ''
+      if (this.isBreakdownDetailActive(group.key, item.key, childKey, type, name)) {
+        this.activeBreakdownDetail = null
+        return
+      }
+      this.breakdownPage = 1
+      this.activeBreakdownDetail = {
+        groupKey: group.key,
+        itemKey: item.key,
+        itemLabel: item.label,
+        childKey,
+        childLabel: child ? child.label : '',
+        sourceKey: child ? child.key : item.key,
+        groupLabel: child ? child.groupLabel : item.groupLabel,
+        type,
+        name
+      }
+    },
+
+    getBreakdownDetailRows () {
+      const detail = this.activeBreakdownDetail
+      if (!detail) {
+        return []
+      }
+      const list = this.filterBreakdownList(detail)
+      if (detail.type !== 'priority' && this.isOverdueSourceKey(detail.sourceKey)) {
+        return this.buildDetailRows(list, this.getOverdueStayFieldBySourceKey(detail.sourceKey))
+      }
+      return this.buildBreakdownRows(list)
+    },
+
+    getBreakdownDetailTitle () {
+      const detail = this.activeBreakdownDetail
+      if (!detail) {
+        return ''
+      }
+      if (detail.type === 'all') {
+        return `${detail.itemLabel}明细`
+      }
+      if (detail.type === 'priority') {
+        return `紧急/高优先级：${detail.itemLabel}`
+      }
+      const typeLabel = detail.type === 'module' ? '模块名称' : detail.groupLabel || '负责人'
+      return `${typeLabel}：${detail.name}`
+    },
+
+    isOverdueSourceKey (sourceKey) {
+      return ['unresolvedOverdue', 'unverifiedOverdue', 'oxiUnresolvedOverdue', 'oxiUnverifiedOverdue'].indexOf(sourceKey) > -1
+    },
+
+    getOverdueStayFieldBySourceKey (sourceKey) {
+      return String(sourceKey || '').toLowerCase().indexOf('unverified') > -1 ? '__unverifiedEnterTime' : '__pendingEnterTime'
+    },
+
+    filterBreakdownList (detail) {
+      const list = this.bugGroups[detail.sourceKey] || []
+      if (detail.type === 'all') {
+        return list
+      }
+      if (detail.type === 'priority') {
+        return list.filter(item => this.isHighPriority(item))
+      }
+      if (detail.type === 'module') {
+        return list.filter(item => this.getLabelNames(item).indexOf(detail.name) > -1)
+      }
+      const field = detail.groupLabel === '验证人' ? 'verifier' : 'assignedTo'
+      return list.filter(item => this.getUserName(item[field]) === detail.name)
+    },
+
+    buildBreakdownRows (list) {
+      return list.slice().sort((a, b) => moment(b.gmtCreate || 0).valueOf() - moment(a.gmtCreate || 0).valueOf()).map(item => ({
+        id: this.getWorkitemUniqueId(item),
+        labels: this.getLabels(item),
+        bugId: this.getBugId(item),
+        subject: this.getBugSubject(item),
+        status: this.getStatus(item),
+        priority: this.getPriority(item),
+        createdAt: this.formatDateTime(item.gmtCreate),
+        assignee: this.getUserName(item.assignedTo),
+        verifier: this.getUserName(item.verifier),
+        url: this.getBugDetailUrl(item)
+      }))
+    },
+
     isOverviewDetailExpanded (key) {
       return !!this.expandedDetailMap[key]
     },
@@ -1082,6 +1405,24 @@ export default {
       const page = this.getSectionPage(section.key)
       const start = (page - 1) * this.pageSize
       return section.rows.slice(start, start + this.pageSize)
+    },
+
+    getBreakdownPage () {
+      return Math.min(Math.max(this.breakdownPage, 1), this.getBreakdownTotalPages())
+    },
+
+    getBreakdownTotalPages () {
+      return Math.max(1, Math.ceil(this.activeBreakdownRows.length / this.pageSize))
+    },
+
+    getPagedBreakdownRows () {
+      const page = this.getBreakdownPage()
+      const start = (page - 1) * this.pageSize
+      return this.activeBreakdownRows.slice(start, start + this.pageSize)
+    },
+
+    handleBreakdownPageChange (page) {
+      this.breakdownPage = Math.min(Math.max(page, 1), this.getBreakdownTotalPages())
     },
 
     handleSectionPageChange (key, page) {
@@ -1199,7 +1540,8 @@ export default {
         subject: this.getBugSubject(item),
         stayDays: this.getStayDaysByField(item, stayField),
         assignee: this.getUserName(item.assignedTo),
-        verifier: this.getUserName(item.verifier)
+        verifier: this.getUserName(item.verifier),
+        url: this.getBugDetailUrl(item)
       }))
     },
 
@@ -1304,6 +1646,16 @@ export default {
       return item.status ? item.status.displayName || item.status.name || '-' : '-'
     },
 
+    formatDateTime (time) {
+      return time ? moment(time).format('YYYY.M.D HH:mm') : '-'
+    },
+
+    getBugDetailUrl (item) {
+      const workitemId = this.getWorkitemUniqueId(item)
+      const spaceId = this.selectedProjectSpaceId || this.selectedProjectId || ''
+      return `https://devops.aliyun.com/projex/project/${spaceId}/bug#viewIdentifier=${YUNXIAO_BUG_VIEW_IDENTIFIER}&openWorkitemIdentifier=${workitemId}`
+    },
+
     getCurrentStatusId (item) {
       return item.status ? String(item.status.id || item.status.identifier || item.status.nameEn || item.status.name || '') : ''
     },
@@ -1365,43 +1717,14 @@ export default {
   font-size: 14px;
 }
 
-.broadcast-empty .anticon {
+.broadcast-empty-icon {
   margin-bottom: 12px;
   color: #b8c5d8;
   font-size: 36px;
 }
 
-.hero-panel {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 20px;
-  padding: 28px 32px;
-  color: #1f3657;
-  border: 1px solid #dbeafe;
-  border-radius: 24px;
-  background:
-    radial-gradient(circle at top right, rgba(35, 166, 161, 0.18), transparent 30%),
-    linear-gradient(135deg, #f8fbff 0%, #eef7ff 58%, #f7fffd 100%);
-  box-shadow: 0 14px 36px rgba(32, 87, 129, 0.1);
-}
-
-.hero-panel h1 {
-  margin: 0;
-  color: #17345f;
-  font-size: 30px;
-  font-weight: 700;
-}
-
-.hero-desc {
-  max-width: 620px;
-  margin: 10px 0 0;
-  color: #5f6f86;
-}
-
 .filter-card,
-.report-card,
-.trend-card {
+.report-card {
   border-radius: 20px;
   box-shadow: 0 16px 40px rgba(28, 48, 78, 0.08);
 }
@@ -1412,7 +1735,15 @@ export default {
 }
 
 .filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
   max-width: 980px;
+}
+
+.filter-row::before,
+.filter-row::after {
+  display: none;
 }
 
 .project-filter-col,
@@ -1423,17 +1754,12 @@ export default {
 }
 
 .button-filter-col {
+  display: flex;
+  align-items: flex-end;
   flex: 0 0 140px;
   width: 140px;
   max-width: 140px;
   margin-left: 16px;
-}
-
-.export-filter-col {
-  flex: 0 0 150px;
-  width: 150px;
-  max-width: 150px;
-  margin-left: 8px;
 }
 
 .field-label {
@@ -1452,8 +1778,7 @@ export default {
   min-width: 300px;
 }
 
-.generate-btn,
-.export-btn {
+.generate-btn {
   height: 32px;
   line-height: 30px;
 }
@@ -1462,10 +1787,6 @@ export default {
   position: relative;
   overflow: hidden;
   font-weight: 700;
-}
-
-.export-filter-col /deep/ .ant-dropdown-trigger {
-  width: 100%;
 }
 
 .generate-btn[disabled],
@@ -1493,7 +1814,7 @@ export default {
   overflow: hidden;
 }
 
-.content-row > .ant-col {
+.content-col {
   height: 100%;
 }
 
@@ -1502,39 +1823,6 @@ export default {
   min-height: 0;
   background: transparent;
   box-shadow: none;
-}
-
-.report-card /deep/ .ant-card-body {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  padding: 0;
-}
-
-.trend-card {
-  min-height: 360px;
-}
-
-.section-title {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-bottom: 18px;
-}
-
-.section-title h2 {
-  margin: 0;
-  color: #182235;
-  font-size: 20px;
-  font-weight: 700;
-}
-
-.title-date {
-  margin-left: 10px;
-  color: #5f6f86;
-  font-size: 15px;
-  font-weight: 700;
 }
 
 .report-scroll {
@@ -1710,18 +1998,6 @@ export default {
     linear-gradient(180deg, #fff 0%, #f8fbff 100%);
 }
 
-.report-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 18px;
-  overflow: hidden;
-  border: 1px solid #dce8f7;
-  border-radius: 16px;
-  background: linear-gradient(135deg, #f5faff 0%, #edf7ff 100%);
-}
-
 .report-section-header {
   padding: 12px 18px;
   border-bottom: 1px solid #e2edf9;
@@ -1733,18 +2009,6 @@ export default {
   color: #17345f;
   font-size: 18px;
   font-weight: 800;
-}
-
-.report-head h3 {
-  margin: 0;
-  color: #17345f;
-  font-size: 18px;
-  font-weight: 800;
-}
-
-.report-head span {
-  color: #1e3a5f;
-  font-weight: 700;
 }
 
 .overview-head {
@@ -1773,6 +2037,10 @@ export default {
 }
 
 .overview-group-title {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 16px;
   padding: 12px 18px;
   color: #17345f;
   font-size: 18px;
@@ -1842,6 +2110,20 @@ export default {
   background: rgba(255, 241, 230, 0.92);
 }
 
+.overview-priority-btn {
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.overview-priority-btn:hover,
+.overview-priority-btn.active {
+  color: #d46b08;
+  border-color: rgba(250, 140, 22, 0.42);
+  background: #fff3e6;
+  box-shadow: 0 4px 10px rgba(250, 140, 22, 0.12);
+}
+
 .overview-detail-btn {
   flex: 0 0 auto;
   width: fit-content;
@@ -1852,29 +2134,116 @@ export default {
 }
 
 .overview-inline-detail {
+  position: relative;
   grid-column: 1 / -1;
   overflow: hidden;
-  margin-top: 4px;
-  border: 1px solid #dce8f7;
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid #c7ddf5;
+  border-left: 6px solid #1890ff;
   border-radius: 14px;
-  background: #fff;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
-}
-
-.inline-detail-title {
-  margin: 0;
+  background:
+    linear-gradient(180deg, rgba(232, 244, 255, 0.94) 0%, rgba(240, 247, 255, 0.98) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 10px 24px rgba(31, 80, 128, 0.1);
 }
 
 .overview-inline-detail .broadcast-table {
   width: 100%;
+  overflow: hidden;
+  border: 1px solid #cfe0f3;
+  border-radius: 12px 12px 0 0;
+  background: #fff;
+  box-shadow: 0 8px 18px rgba(31, 80, 128, 0.06);
 }
 
 .overview-inline-detail .detail-pagination {
-  border-radius: 0 0 14px 14px;
+  margin-top: 0;
+  border: 1px solid #cfe0f3;
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+  background: linear-gradient(135deg, #f8fbff 0%, #eef6ff 100%);
 }
 
-.report-head .overview-priority {
-  color: #fa8c16;
+.breakdown-inline-detail {
+  margin-top: 10px;
+}
+
+.breakdown-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 11px 14px;
+  color: #20304a;
+  border: 1px solid #cfe0f3;
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  background: linear-gradient(135deg, #eaf5ff 0%, #f8fbff 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96);
+}
+
+.breakdown-detail-head strong {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  color: #17345f;
+  font-size: 14px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.breakdown-detail-head strong::before {
+  display: inline-block;
+  width: 6px;
+  height: 16px;
+  margin-right: 8px;
+  content: '';
+  border-radius: 999px;
+  background: linear-gradient(180deg, #1890ff 0%, #6bb8ff 100%);
+}
+
+.breakdown-table-wrap {
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-right: 1px solid #cfe0f3;
+  border-left: 1px solid #cfe0f3;
+  background: #fff;
+}
+
+.breakdown-table {
+  min-width: 1180px;
+  border-radius: 0;
+}
+
+.breakdown-table th {
+  color: #234a74;
+  border-top: 1px solid #d8e8f8;
+  background: #e9f4ff;
+}
+
+.breakdown-table td {
+  background: #fff;
+}
+
+.breakdown-table tbody tr:nth-child(even) td {
+  background: #fff;
+}
+
+.breakdown-table tbody tr:hover td {
+  background: #eaf5ff;
+}
+
+.bug-title-link {
+  color: #1677d2;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.bug-title-link:hover {
+  color: #0958b8;
 }
 
 .overview-sub-item {
@@ -1965,7 +2334,7 @@ export default {
 }
 
 .overview-tags.owner-tags {
-  background: #fff;
+  background: #f8fbff;
 }
 
 .overview-tags.module-tags {
@@ -2004,16 +2373,39 @@ export default {
   line-height: 1.8;
 }
 
-.owner-list i {
+.owner-list i,
+.owner-list button {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   min-height: 24px;
   padding: 2px 8px;
+  font-family: inherit;
   font-style: normal;
   border: 1px solid #e4ebf5;
   border-radius: 999px;
   background: #fff;
+}
+
+.owner-list button {
+  cursor: default;
+}
+
+.owner-list button[disabled] {
+  opacity: 1;
+}
+
+.owner-list .detail-chip {
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.owner-list .detail-chip:hover,
+.owner-list .detail-chip.active {
+  color: #0f68b1;
+  border-color: rgba(24, 144, 255, 0.42);
+  background: #edf7ff;
+  box-shadow: 0 4px 10px rgba(24, 144, 255, 0.1);
 }
 
 .owner-list b {
@@ -2023,14 +2415,15 @@ export default {
 }
 
 .owner-tags .owner-label {
-  color: #5f6f86;
-  background: #f1f5f9;
+  color: #607089;
+  background: #edf4ff;
 }
 
-.owner-tags .owner-list i {
-  color: #53657d;
-  border-color: #dce8f7;
-  background: #f7fbff;
+.owner-tags .owner-list i,
+.owner-tags .owner-list button {
+  color: #607089;
+  border-color: #e4ebf5;
+  background: #fff;
 }
 
 .module-tags .owner-label {
@@ -2038,67 +2431,11 @@ export default {
   background: #edf4ff;
 }
 
-.module-tags .owner-list i {
+.module-tags .owner-list i,
+.module-tags .owner-list button {
   color: #607089;
   border-color: #e4ebf5;
   background: #fff;
-}
-
-.report-section {
-  margin-top: 18px;
-  overflow: hidden;
-  border: 1px solid #e4ebf5;
-  border-radius: 16px;
-  background: linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
-  box-shadow: 0 8px 20px rgba(39, 65, 96, 0.04);
-}
-
-.report-section > .report-section-header {
-  overflow: hidden;
-  border-bottom: 1px solid #e2edf9;
-}
-
-.report-table-block {
-  margin: 16px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  border: 1px solid #e4ebf5;
-  border-radius: 14px;
-  background: #fff;
-  box-shadow: 0 8px 20px rgba(39, 65, 96, 0.05);
-}
-
-.table-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px;
-  border-bottom: 1px solid #edf2f8;
-  background: linear-gradient(135deg, #fbfdff 0%, #f2f7ff 100%);
-}
-
-.table-title strong {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: #20304a;
-  font-size: 14px;
-}
-
-.table-title strong::before {
-  display: inline-block;
-  width: 6px;
-  height: 16px;
-  content: '';
-  border-radius: 999px;
-  background: #1890ff;
-}
-
-.table-title span {
-  color: #f05a4f;
-  font-size: 12px;
-  font-weight: 800;
 }
 
 .broadcast-table {
@@ -2134,6 +2471,15 @@ export default {
 
 .broadcast-table tbody tr:hover td {
   background: #f2f8ff;
+}
+
+.overview-inline-detail .breakdown-table tbody tr td,
+.overview-inline-detail .breakdown-table tbody tr:nth-child(even) td {
+  background: #fff;
+}
+
+.overview-inline-detail .breakdown-table tbody tr:hover td {
+  background: #eaf5ff;
 }
 
 .count-cell,
@@ -2288,10 +2634,6 @@ export default {
   background: #23b26d;
 }
 
-.yellow {
-  background: #f5b622;
-}
-
 .blue {
   background: #6bb8ff;
 }
@@ -2392,36 +2734,24 @@ export default {
     padding: 16px;
   }
 
-  .hero-panel {
-    display: block;
-    padding: 22px;
-  }
-
   .filter-row {
     max-width: none;
   }
 
   .project-filter-col,
   .date-filter-col,
-  .button-filter-col,
-  .export-filter-col {
+  .button-filter-col {
     flex: 0 0 100%;
     width: 100%;
     max-width: 100%;
   }
 
-  .button-filter-col,
-  .export-filter-col {
+  .button-filter-col {
     margin-left: 0;
   }
 
   .date-picker {
     min-width: 0;
-  }
-
-  .report-head,
-  .table-title {
-    display: block;
   }
 
   .overview-tags {
@@ -2450,6 +2780,7 @@ export default {
   }
 }
 
+/*noinspection CssUnusedSymbol*/
 /deep/ .ant-calendar-picker-container {
   z-index: 30;
 }
@@ -2477,6 +2808,7 @@ export default {
 </style>
 
 <style>
+/*noinspection CssUnusedSymbol*/
 body.bug-broadcast-page-active .footer.custom-render,
 body.bug-broadcast-page-active .ant-pro-global-footer {
   display: none !important;
