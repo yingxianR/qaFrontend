@@ -88,7 +88,7 @@
             </tr>
           </thead>
           <tbody>
-            <template v-for="row in pagedRows">
+            <template v-for="row in analysisRows">
               <tr :key="row.requirementIdentifier" class="summary-row">
                 <td class="id-cell">{{ row.requirementId }}</td>
                 <td class="name-cell">
@@ -224,22 +224,22 @@
                           <tr>
                             <th>Bug ID</th>
                             <th>Bug标题</th>
+                            <th>状态</th>
                             <th>优先级</th>
-                            <th>创建人</th>
                             <th>负责人</th>
                             <th>验证人</th>
                             <th colspan="2">创建日期</th>
                           </tr>
                         </thead>
                         <tbody>
-                          <tr v-for="bug in activeBugRows(row)" :key="`${row.requirementIdentifier}-bug-${bug.bugId}`">
+                          <tr v-for="bug in pagedActiveBugRows(row)" :key="`${row.requirementIdentifier}-bug-${bug.bugId}`">
                             <td class="id-cell">{{ bug.bugId }}</td>
                             <td class="bug-name-cell">
                               <a v-if="bug.url" :href="bug.url" target="_blank" rel="noopener noreferrer">{{ bug.bugName }}</a>
                               <span v-else>{{ bug.bugName }}</span>
                             </td>
+                            <td>{{ bug.status }}</td>
                             <td>{{ bug.priority }}</td>
-                            <td>{{ bug.creator }}</td>
                             <td>{{ bug.assignee }}</td>
                             <td>{{ bug.verifier }}</td>
                             <td colspan="2">{{ bug.createTime }}</td>
@@ -249,27 +249,26 @@
                           </tr>
                         </tbody>
                       </table>
+                      <div class="bug-pagination-bar">
+                        <span>共 {{ activeBugRows(row).length }} 条，每页 {{ bugPageSize }} 条</span>
+                        <div class="pagination-actions">
+                          <a-button size="small" :disabled="activeBugPage(row) <= 1" @click="changeBugPage(row, activeBugPage(row) - 1)">上一页</a-button>
+                          <span>{{ activeBugPage(row) }} / {{ activeBugTotalPages(row) }}</span>
+                          <a-button size="small" :disabled="activeBugPage(row) >= activeBugTotalPages(row)" @click="changeBugPage(row, activeBugPage(row) + 1)">下一页</a-button>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </td>
               </tr>
             </template>
-            <tr v-if="!pagedRows.length">
+            <tr v-if="!analysisRows.length">
               <td colspan="8" class="empty-cell">
                 {{ analyzing ? '正在分析，请稍候...' : '请选择需求并点击进行分析' }}
               </td>
             </tr>
           </tbody>
         </table>
-      </div>
-
-      <div class="pagination-bar">
-        <span>共 {{ analysisRows.length }} 条，每页 {{ pageSize }} 条</span>
-        <div class="pagination-actions">
-          <a-button size="small" :disabled="currentPage <= 1" @click="changePage(currentPage - 1)">上一页</a-button>
-          <span>{{ currentPage }} / {{ totalPages }}</span>
-          <a-button size="small" :disabled="currentPage >= totalPages" @click="changePage(currentPage + 1)">下一页</a-button>
-        </div>
       </div>
     </a-card>
   </div>
@@ -298,8 +297,8 @@ export default {
       analysisRows: [],
       expandedMap: {},
       bugListMap: {},
-      currentPage: 1,
-      pageSize: 10
+      bugPageMap: {},
+      bugPageSize: 10
     }
   },
 
@@ -322,15 +321,6 @@ export default {
 
     canAnalyze () {
       return !!this.selectedProjectId && !!this.selectedRequirementId && !this.requirementLoading
-    },
-
-    totalPages () {
-      return Math.max(1, Math.ceil(this.analysisRows.length / this.pageSize))
-    },
-
-    pagedRows () {
-      const start = (this.currentPage - 1) * this.pageSize
-      return this.analysisRows.slice(start, start + this.pageSize)
     }
   },
 
@@ -344,7 +334,7 @@ export default {
     },
 
     async fetchProjects () {
-      if (this.projectLoading || this.projects.length) {
+      if (this.projectLoading) {
         return
       }
       this.projectLoading = true
@@ -373,6 +363,11 @@ export default {
     },
 
     setDefaultProject () {
+      const selectedProject = this.projects.find(project => project.id === this.selectedProjectId)
+      if (selectedProject) {
+        this.selectedProjectSpaceId = selectedProject.spaceId
+        return
+      }
       const defaultProject = this.projects.find(project => project.name === 'D&B') || this.projects[0]
       if (!defaultProject) {
         return
@@ -391,6 +386,7 @@ export default {
       this.analysisRows = []
       this.expandedMap = {}
       this.bugListMap = {}
+      this.bugPageMap = {}
       if (projectId) {
         this.fetchRequirements()
       }
@@ -406,6 +402,7 @@ export default {
       this.analysisRows = []
       this.expandedMap = {}
       this.bugListMap = {}
+      this.bugPageMap = {}
       this.fetchRequirements()
     },
 
@@ -420,6 +417,7 @@ export default {
           token: this.getYunxiaoToken(),
           spaceId: this.selectedProjectSpaceId || this.selectedProjectId,
           onlyWithEffort: true,
+          forceRefresh: true,
           page: 1,
           perPage: 100,
           orderBy: 'gmtCreate',
@@ -446,13 +444,14 @@ export default {
       this.analyzing = true
       this.expandedMap = {}
       this.bugListMap = {}
-      this.currentPage = 1
+      this.bugPageMap = {}
       try {
         const response = await postAction(`${API_BASE_URL}/analyzeDevTestHealthByAliyun`, {
           organizationId: ORGANIZATION_ID,
           token: this.getYunxiaoToken(),
           spaceId: this.selectedProjectSpaceId || this.selectedProjectId,
           requirementIds: [this.selectedRequirementId],
+          forceRefresh: false,
           page: 1,
           perPage: 100,
           orderBy: 'gmtCreate',
@@ -482,6 +481,7 @@ export default {
       const current = this.bugListMap[key]
       const nextValue = current === detail.owner ? '' : detail.owner
       this.$set(this.bugListMap, key, nextValue)
+      this.$set(this.bugPageMap, key, 1)
     },
 
     isBugListExpanded (row) {
@@ -492,6 +492,25 @@ export default {
       const owner = this.bugListMap[row.requirementIdentifier]
       const bugs = row.testPeriod && Array.isArray(row.testPeriod.bugs) ? row.testPeriod.bugs : []
       return owner ? bugs.filter(item => item.creator === owner) : []
+    },
+
+    activeBugPage (row) {
+      const page = this.bugPageMap[row.requirementIdentifier] || 1
+      return Math.min(Math.max(page, 1), this.activeBugTotalPages(row))
+    },
+
+    activeBugTotalPages (row) {
+      return Math.max(1, Math.ceil(this.activeBugRows(row).length / this.bugPageSize))
+    },
+
+    pagedActiveBugRows (row) {
+      const start = (this.activeBugPage(row) - 1) * this.bugPageSize
+      return this.activeBugRows(row).slice(start, start + this.bugPageSize)
+    },
+
+    changeBugPage (row, page) {
+      const safePage = Math.min(Math.max(page, 1), this.activeBugTotalPages(row))
+      this.$set(this.bugPageMap, row.requirementIdentifier, safePage)
     },
 
     filterRequirementOption (input, option) {
@@ -511,12 +530,6 @@ export default {
 
     getExpandKey (row, type) {
       return `${row.requirementIdentifier}-${type}`
-    },
-
-    changePage (page) {
-      this.currentPage = Math.min(Math.max(page, 1), this.totalPages)
-      this.expandedMap = {}
-      this.bugListMap = {}
     }
   }
 }
@@ -810,13 +823,16 @@ export default {
   text-align: center !important;
 }
 
-.pagination-bar {
+.bug-pagination-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 16px;
+  min-width: 1180px;
+  padding: 12px 20px;
   color: #607089;
+  font-size: 12px;
+  font-weight: 700;
   border-top: 1px solid #edf2f8;
   background: #ffffff;
 }
@@ -843,7 +859,7 @@ export default {
     justify-content: flex-start;
   }
 
-  .pagination-bar {
+  .bug-pagination-bar {
     align-items: flex-start;
     flex-direction: column;
   }

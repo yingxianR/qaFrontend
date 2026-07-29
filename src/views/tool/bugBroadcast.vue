@@ -786,7 +786,7 @@ export default {
     },
 
     async fetchProjects () {
-      if (this.projectLoading || this.projects.length) {
+      if (this.projectLoading) {
         return
       }
       this.projectLoading = true
