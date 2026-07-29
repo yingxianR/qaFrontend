@@ -36,7 +36,8 @@ export default {
     'menu.account.settings': '个人设置',
     'menu.account.trigger': '触发报错',
     'menu.account.logout': '退出登录',
-    'menu.data': 'DHB',
+    'menu.data': '工具',
     'menu.data.aiRecognize': '微信提取自动化识别工具',
-    'menu.data.bugBroadcast': '云效Bug播报'
+    'menu.data.bugBroadcast': '云效Bug播报',
+    'menu.data.devTestHealth': '研发测试健康度分析'
 }

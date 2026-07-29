@@ -169,6 +169,12 @@ export const asyncRouterMap = [
             name: 'DataBugBroadcast',
             component: () => import('@/views/data/bugBroadcast'),
             meta: { title: 'menu.data.bugBroadcast', permission: ['table'] }
+          },
+          {
+            path: '/data/devTestHealth',
+            name: 'DataDevTestHealth',
+            component: () => import('@/views/data/devTestHealth'),
+            meta: { title: 'menu.data.devTestHealth', permission: ['table'] }
           }
         ]
       },

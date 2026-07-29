@@ -12,11 +12,12 @@ const api = {
 export default api
 
 // post
-export function postAction (url, parameter) {
+export function postAction (url, parameter, config = {}) {
   return request({
     url: url,
     method: 'post',
-    data: parameter
+    data: parameter,
+    ...config
   })
 }
 
