@@ -150,31 +150,31 @@ export const asyncRouterMap = [
       //   ]
       // },
 
-      // data
+      // tool
       {
-        path: '/data',
-        name: 'data',
+        path: '/tool',
+        name: 'tool',
         component: RouteView,
-        redirect: '/data/aiRecognize',
-        meta: { title: 'menu.data', icon: 'table', permission: ['table'] },
+        redirect: '/tool/aiRecognize',
+        meta: { title: 'menu.tool', icon: 'table', permission: ['table'] },
         children: [
           {
-            path: '/data/aiRecognize',
-            name: 'DataAiRecognize',
-            component: () => import('@/views/data/aiRecognize'),
-            meta: { title: 'menu.data.aiRecognize', permission: ['table'] }
+            path: '/tool/aiRecognize',
+            name: 'ToolAiRecognize',
+            component: () => import('@/views/tool/aiRecognize'),
+            meta: { title: 'menu.tool.aiRecognize', permission: ['table'] }
           },
           {
-            path: '/data/bugBroadcast',
-            name: 'DataBugBroadcast',
-            component: () => import('@/views/data/bugBroadcast'),
-            meta: { title: 'menu.data.bugBroadcast', permission: ['table'] }
+            path: '/tool/bugBroadcast',
+            name: 'ToolBugBroadcast',
+            component: () => import('@/views/tool/bugBroadcast'),
+            meta: { title: 'menu.tool.bugBroadcast', permission: ['table'] }
           },
           {
-            path: '/data/devTestHealth',
-            name: 'DataDevTestHealth',
-            component: () => import('@/views/data/devTestHealth'),
-            meta: { title: 'menu.data.devTestHealth', permission: ['table'] }
+            path: '/tool/devTestHealth',
+            name: 'ToolDevTestHealth',
+            component: () => import('@/views/tool/devTestHealth'),
+            meta: { title: 'menu.tool.devTestHealth', permission: ['table'] }
           }
         ]
       },

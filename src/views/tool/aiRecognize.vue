@@ -35,7 +35,7 @@
         <a-alert
           message="处理成功！"
           type="success"
-          show-icon
+          :show-icon="true"
         />
         <div class="result-actions">
           <a-button
@@ -52,7 +52,7 @@
         <a-alert
           :message="errorInfo"
           type="error"
-          show-icon
+          :show-icon="true"
         />
       </div>
     </a-card>
@@ -70,7 +70,7 @@ export default {
       processing: false,
       resultFileUrl: '',
       errorInfo: '',
-      baseUrl: 'http://192.168.3.88:8080/qaPlatform/dhb'
+      baseUrl: 'http://192.168.3.88:8080/qaPlatform/tool'
     }
   },
 
@@ -123,7 +123,7 @@ export default {
           this.fileList = [file] // 上传成功后添加到文件列表
           this.$message.success('文件上传成功')
         } else {
-          throw new Error(response.msg || '文件上传失败')
+          this.$message.error(response.msg || '文件上传失败')
         }
       } catch (error) {
         this.$message.error(error.message || '文件上传失败')
@@ -153,7 +153,8 @@ export default {
           this.resultFileUrl = this.outFilePath
           this.$message.success('文件处理成功！')
         } else {
-          throw new Error(aiResult.message || '文件处理失败')
+          this.errorInfo = aiResult.message || '文件处理失败'
+          this.$message.error(this.errorInfo)
         }
       } catch (error) {
         this.errorInfo = error.message || '处理过程中发生错误'

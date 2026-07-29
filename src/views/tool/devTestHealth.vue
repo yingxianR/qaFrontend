@@ -67,12 +67,13 @@
       <div class="result-table-wrap">
         <table class="health-table">
           <colgroup>
+            <col style="width: 10.5%">
+            <col style="width: 26.5%">
             <col style="width: 10%">
-            <col style="width: 32%">
-            <col style="width: 8%">
-            <col style="width: 17%">
-            <col style="width: 17%">
+            <col style="width: 16%">
+            <col style="width: 16%">
             <col style="width: 11%">
+            <col style="width: 5%">
             <col style="width: 5%">
           </colgroup>
           <thead>
@@ -83,12 +84,12 @@
               <th>研发周期</th>
               <th>测试周期</th>
               <th>研发测试周期比</th>
-              <th>参考结果</th>
+              <th colspan="2">参考结果</th>
             </tr>
           </thead>
           <tbody>
             <template v-for="row in pagedRows">
-              <tr :key="row.requirementIdentifier">
+              <tr :key="row.requirementIdentifier" class="summary-row">
                 <td class="id-cell">{{ row.requirementId }}</td>
                 <td class="name-cell">
                   <a
@@ -113,10 +114,10 @@
                   </button>
                 </td>
                 <td class="ratio-cell">{{ row.devTestRatio }}</td>
-                <td><span class="health-tag">{{ row.analysisReference }}</span></td>
+                <td colspan="2"><span class="health-tag">{{ row.analysisReference }}</span></td>
               </tr>
               <tr v-if="isDetailExpanded(row, 'dev')" :key="`${row.requirementIdentifier}-dev`" class="detail-row">
-                <td colspan="7">
+                <td colspan="8">
                   <div class="detail-panel">
                     <div class="detail-title">研发周期明细</div>
                     <div class="detail-summary">
@@ -124,22 +125,23 @@
                     </div>
                     <table class="detail-table">
                       <colgroup>
-                        <col style="width: 12%">
-                        <col style="width: 18%">
-                        <col style="width: 14%">
-                        <col style="width: 12%">
-                        <col style="width: 12%">
+                        <col style="width: 10.5%">
+                        <col style="width: 26.5%">
                         <col style="width: 10%">
-                        <col style="width: 10%">
-                        <col style="width: 12%">
+                        <col style="width: 16%">
+                        <col style="width: 16%">
+                        <col style="width: 11%">
+                        <col style="width: 5%">
+                        <col style="width: 5%">
                       </colgroup>
                       <thead>
                         <tr>
                           <th>角色</th>
                           <th>负责人</th>
                           <th>实际工时</th>
-                          <th colspan="4">工作周期</th>
+                          <th>工作周期</th>
                           <th>工作日天数</th>
+                          <th colspan="3" class="table-spacer"></th>
                         </tr>
                       </thead>
                       <tbody>
@@ -147,8 +149,9 @@
                           <td>{{ detail.role }}</td>
                           <td>{{ detail.owner }}</td>
                           <td>{{ detail.actualTime }} 小时</td>
-                          <td colspan="4">{{ detail.dateRange }}</td>
+                          <td>{{ detail.dateRange }}</td>
                           <td>{{ detail.workDays }} 天</td>
+                          <td colspan="3" class="table-spacer"></td>
                         </tr>
                         <tr v-if="!row.devPeriod.details.length">
                           <td colspan="8" class="empty-cell">暂无研发周期明细</td>
@@ -159,7 +162,7 @@
                 </td>
               </tr>
               <tr v-if="isDetailExpanded(row, 'test')" :key="`${row.requirementIdentifier}-test`" class="detail-row">
-                <td colspan="7">
+                <td colspan="8">
                   <div class="detail-panel">
                     <div class="detail-title">测试周期明细</div>
                     <div class="detail-summary">
@@ -167,22 +170,23 @@
                     </div>
                     <table class="detail-table">
                       <colgroup>
-                        <col style="width: 12%">
-                        <col style="width: 18%">
-                        <col style="width: 14%">
-                        <col style="width: 12%">
-                        <col style="width: 12%">
+                        <col style="width: 10.5%">
+                        <col style="width: 26.5%">
                         <col style="width: 10%">
-                        <col style="width: 10%">
-                        <col style="width: 12%">
+                        <col style="width: 16%">
+                        <col style="width: 16%">
+                        <col style="width: 11%">
+                        <col style="width: 5%">
+                        <col style="width: 5%">
                       </colgroup>
                       <thead>
                         <tr>
                           <th>角色</th>
                           <th>负责人</th>
                           <th>Bug数量</th>
-                          <th colspan="4">工作周期</th>
+                          <th>工作周期</th>
                           <th>工作日天数</th>
+                          <th colspan="3" class="table-spacer"></th>
                         </tr>
                       </thead>
                       <tbody>
@@ -194,8 +198,9 @@
                               {{ detail.bugCount }}
                             </button>
                           </td>
-                          <td colspan="4">{{ detail.dateRange }}</td>
+                          <td>{{ detail.dateRange }}</td>
                           <td>{{ detail.workDays }} 天</td>
+                          <td colspan="3" class="table-spacer"></td>
                         </tr>
                         <tr v-if="!row.testPeriod.details.length">
                           <td colspan="8" class="empty-cell">暂无关联 Bug 数据</td>
@@ -206,30 +211,30 @@
                       <div class="detail-title">Bug列表明细</div>
                       <table class="detail-table bug-detail-table">
                         <colgroup>
-                          <col style="width: 12%">
-                          <col style="width: 18%">
-                          <col style="width: 14%">
-                          <col style="width: 12%">
-                          <col style="width: 12%">
+                          <col style="width: 10.5%">
+                          <col style="width: 26.5%">
                           <col style="width: 10%">
-                          <col style="width: 10%">
-                          <col style="width: 12%">
+                          <col style="width: 16%">
+                          <col style="width: 16%">
+                          <col style="width: 11%">
+                          <col style="width: 5%">
+                          <col style="width: 5%">
                         </colgroup>
                         <thead>
                           <tr>
                             <th>Bug ID</th>
-                            <th colspan="2">Bug名称</th>
+                            <th>Bug标题</th>
                             <th>优先级</th>
                             <th>创建人</th>
                             <th>负责人</th>
                             <th>验证人</th>
-                            <th>创建日期</th>
+                            <th colspan="2">创建日期</th>
                           </tr>
                         </thead>
                         <tbody>
                           <tr v-for="bug in activeBugRows(row)" :key="`${row.requirementIdentifier}-bug-${bug.bugId}`">
                             <td class="id-cell">{{ bug.bugId }}</td>
-                            <td colspan="2" class="bug-name-cell">
+                            <td class="bug-name-cell">
                               <a v-if="bug.url" :href="bug.url" target="_blank" rel="noopener noreferrer">{{ bug.bugName }}</a>
                               <span v-else>{{ bug.bugName }}</span>
                             </td>
@@ -237,7 +242,7 @@
                             <td>{{ bug.creator }}</td>
                             <td>{{ bug.assignee }}</td>
                             <td>{{ bug.verifier }}</td>
-                            <td>{{ bug.createTime }}</td>
+                            <td colspan="2">{{ bug.createTime }}</td>
                           </tr>
                           <tr v-if="!activeBugRows(row).length">
                             <td colspan="8" class="empty-cell">暂无 Bug 明细</td>
@@ -250,7 +255,7 @@
               </tr>
             </template>
             <tr v-if="!pagedRows.length">
-              <td colspan="7" class="empty-cell">
+              <td colspan="8" class="empty-cell">
                 {{ analyzing ? '正在分析，请稍候...' : '请选择需求并点击进行分析' }}
               </td>
             </tr>
@@ -637,6 +642,18 @@ export default {
   background: #fff;
 }
 
+.health-table th,
+.health-table td {
+  padding-right: 20px;
+  padding-left: 20px;
+}
+
+.health-table > tbody > tr.summary-row > td:nth-child(4),
+.health-table > tbody > tr.summary-row > td:nth-child(5),
+.detail-table td:nth-child(4) {
+  white-space: nowrap;
+}
+
 .id-cell {
   color: #344054;
   font-weight: 800;
@@ -665,10 +682,12 @@ export default {
 }
 
 .period-link {
+  display: inline-block;
   padding: 0;
   color: #0f68b1;
   font-family: inherit;
   font-weight: 800;
+  white-space: nowrap;
   cursor: pointer;
   border: 0;
   background: transparent;
@@ -692,17 +711,30 @@ export default {
 }
 
 .detail-panel {
-  margin: 10px 14px 14px;
-  padding: 14px;
+  position: relative;
+  margin: 10px 0 14px;
+  padding: 14px 0;
   overflow-x: auto;
   border: 1px solid #cfe0f3;
-  border-left: 6px solid #1890ff;
   border-radius: 14px;
   background: linear-gradient(180deg, rgba(232, 244, 255, 0.96) 0%, rgba(245, 250, 255, 0.98) 100%);
   box-shadow: 0 10px 24px rgba(31, 80, 128, 0.08);
 }
 
+.detail-panel::before {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 6px;
+  border-radius: 14px 0 0 14px;
+  background: #1890ff;
+  content: '';
+}
+
 .detail-title {
+  padding: 0 20px;
   color: #17345f;
   font-weight: 900;
 }
@@ -712,6 +744,7 @@ export default {
   flex-wrap: wrap;
   gap: 12px;
   margin: 8px 0 12px;
+  padding: 0 20px;
   color: #607089;
   font-size: 12px;
   font-weight: 700;
@@ -723,6 +756,12 @@ export default {
   table-layout: fixed;
   border: 1px solid #d8e8f8;
   border-radius: 12px;
+}
+
+.detail-table th,
+.detail-table td {
+  padding-right: 20px;
+  padding-left: 20px;
 }
 
 .detail-table th {
