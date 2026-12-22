@@ -13,12 +13,13 @@ export const asyncRouterMap = [
     name: 'index',
     component: BasicLayout,
     meta: { title: 'menu.home' },
-    redirect: '/dashboard/analysis',
+    redirect: '/data-factory/projects',
     children: [
       // dashboard
       {
         path: '/dashboard',
         name: 'dashboard',
+        hidden: true,
         redirect: '/dashboard/analysis',
         component: RouteView,
         meta: { title: 'menu.dashboard', keepAlive: true, icon: bxAnaalyse, permission: ['dashboard'] },
@@ -179,6 +180,34 @@ export const asyncRouterMap = [
         ]
       },
 
+      {
+        path: '/data-factory',
+        name: 'DataFactory',
+        component: RouteView,
+        redirect: '/data-factory/accounts',
+        meta: { title: 'menu.dataFactory', icon: 'database' },
+        children: [
+          {
+            path: '/data-factory/accounts',
+            name: 'DataFactoryAccounts',
+            component: () => import('@/views/dataFactory/Accounts'),
+            meta: { title: 'menu.dataFactory.accounts' }
+          },
+          {
+            path: '/data-factory/projects',
+            name: 'DataFactoryProjects',
+            component: () => import('@/views/dataFactory/Projects'),
+            meta: { title: 'menu.dataFactory.projects' }
+          },
+          {
+            path: '/data-factory/mini-program-cleanup',
+            name: 'DataFactoryMiniProgramCleanup',
+            component: () => import('@/views/dataFactory/MiniProgramCleanup'),
+            meta: { title: 'menu.dataFactory.miniProgramCleanup' }
+          }
+        ]
+      },
+
       // result
       // {
       //   path: '/result',
@@ -237,6 +266,7 @@ export const asyncRouterMap = [
         component: RouteView,
         redirect: '/account/center',
         name: 'account',
+        hidden: true,
         meta: { title: 'menu.account', icon: 'user', keepAlive: true, permission: ['user'] },
         children: [
           // {

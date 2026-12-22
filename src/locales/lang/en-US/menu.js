@@ -1,4 +1,8 @@
 export default {
+    'menu.dataFactory': 'Data Factory',
+    'menu.dataFactory.projects': 'Project Data',
+    'menu.dataFactory.accounts': 'Batch Account Creation',
+    'menu.dataFactory.miniProgramCleanup': 'B-side Mini Program Account Cleanup',
     'menu.welcome': 'Welcome',
     'menu.home': 'Home',
     'menu.dashboard': 'Dashboard',

@@ -1,4 +1,8 @@
 export default {
+    'menu.dataFactory': '数据工厂',
+    'menu.dataFactory.projects': '项目造数',
+    'menu.dataFactory.accounts': '批量创建账号',
+    'menu.dataFactory.miniProgramCleanup': 'B端小程序账号清理',
     'menu.welcome': '欢迎',
     'menu.home': '主页',
     'menu.dashboard': '仪表盘',

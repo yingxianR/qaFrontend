@@ -55,12 +55,12 @@ const user = {
         // 请求后端获取用户信息 /api/user/info
         getInfo().then(response => {
           const { result } = response
-          if (result.role && result.role.permissions.length > 0) {
+          if (result.role && Array.isArray(result.role.permissions)) {
             const role = { ...result.role }
             role.permissions = result.role.permissions.map(permission => {
               const per = {
                 ...permission,
-                actionList: (permission.actionEntitySet || {}).map(item => item.action)
+                actionList: (permission.actionEntitySet || []).map(item => item.action)
                }
               return per
             })

@@ -1,6 +1,6 @@
 <template>
   <div :class="wrpCls">
-    <avatar-dropdown :menu="showMenu" :current-user="currentUser" :class="prefixCls" />
+    <avatar-dropdown :menu="false" :current-user="currentUser" :class="prefixCls" />
     <select-lang :class="prefixCls" />
   </div>
 </template>
@@ -35,7 +35,6 @@ export default {
   },
   data () {
     return {
-      showMenu: true,
       currentUser: {}
     }
   },
